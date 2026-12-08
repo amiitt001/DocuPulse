@@ -19,3 +19,7 @@ View your app in AI Studio: https://ai.studio/apps/ad86536b-04de-486e-bcb9-44f52
 3. Run the app:
    `npm run dev`
 # DocuPulse
+
+---
+
+Portfolio: [amitverma.dev](https://www.amitverma.dev/)
