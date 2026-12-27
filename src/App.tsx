@@ -1,6 +1,7 @@
 import { PageEditor } from './components/viewer/PageEditor';
 import { useRoute } from './hooks/useRoute';
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { openFile, shortcut, previewTools } from './navigation';
 import { importFile } from './library/media';
 import { describeError } from './library/database';
@@ -36,6 +37,57 @@ function AppContent() {
   const picker = currentScreen === 'pdf-open' ? 'Open PDF' : currentScreen === 'pdf-edit' ? 'Edit PDF'
     : currentScreen === 'rotate' ? 'Rotate PDF' : currentScreen === 'pdf-crop' ? 'Crop PDF' : null;
   const [toastMessage, showToast] = useState<string | null>(null);
+
+  // Handle files launched via Android native "Open with" / "Share" intents.
+  useEffect(() => {
+    const bridge = (window as unknown as {
+      DocuPulseNative?: { consumePendingFiles: () => string };
+    }).DocuPulseNative;
+    if (!bridge) return;
+
+    const consume = async () => {
+      let items: Array<{ path: string; name: string; mime: string }> = [];
+      try {
+        items = JSON.parse(bridge.consumePendingFiles() || '[]');
+      } catch {
+        return;
+      }
+      if (!items.length) return;
+      let firstOpened: DocItem | undefined;
+      let imported = 0;
+      let firstError = '';
+      for (const item of items) {
+        try {
+          const response = await fetch(Capacitor.convertFileSrc(item.path));
+          if (!response.ok) throw new Error('Could not read the shared file.');
+          const blob = await response.blob();
+          const file = new File([blob], item.name, { type: item.mime || blob.type });
+          const importedFile = await importFile(file);
+          firstOpened ??= importedFile;
+          imported++;
+        } catch (err) {
+          firstError ||= describeError(err);
+        }
+      }
+      if (firstOpened) {
+        go(openFile(firstOpened));
+        showToast(
+          imported === 1
+            ? `Opened ${firstOpened.filename}`
+            : `Imported ${imported} files`,
+        );
+      } else if (firstError) {
+        showToast(firstError);
+      }
+    };
+
+    void consume();
+    const listener = () => {
+      void consume();
+    };
+    window.addEventListener('docupulse:incoming-file', listener);
+    return () => window.removeEventListener('docupulse:incoming-file', listener);
+  }, [go]);
 
   // Handle files launched via OS "Open with" (Web File Handling API).
   useEffect(() => {

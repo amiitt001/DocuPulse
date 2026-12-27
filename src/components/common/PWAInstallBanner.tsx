@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Smartphone, Share, PlusSquare, X, CheckCircle, Sparkles } from 'lucide-react';
-import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { ANDROID_APK_URL, usePWAInstall } from '../../hooks/usePWAInstall';
 
 interface PWAInstallBannerProps {
   variant?: 'banner' | 'button' | 'settings-card';
@@ -12,12 +12,12 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
   variant = 'banner',
   onShowToast,
 }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isAndroid, isNative, install } = usePWAInstall();
   const [showIOSModal, setShowIOSModal] = useState<boolean>(false);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
 
-  // Suppress completely if already installed as standalone PWA
-  if (isInstalled || isDismissed) {
+  // Suppress completely if already installed as standalone PWA or running as native APK
+  if (isInstalled || isNative || isDismissed) {
     return null;
   }
 
@@ -37,6 +37,21 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
 
   // 1. Compact Header / Top Bar Button Variant
   if (variant === 'button') {
+    if (isAndroid) {
+      return (
+        <a
+          href={ANDROID_APK_URL}
+          rel="noopener noreferrer"
+          aria-label="Download DocuPulse Android App"
+          onClick={() => onShowToast?.('Downloading Android APK…')}
+          className="h-10 min-w-10 justify-center px-2.5 rounded-xl bg-zinc-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">Get App</span>
+        </a>
+      );
+    }
+
     return (
       <>
         <button
@@ -66,26 +81,52 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
               <div className="flex flex-col">
                 <span className="text-xs font-bold text-zinc-900">Install as Native App</span>
                 <span className="text-[11px] text-zinc-500">
-                  Runs full-screen, offline, with zero browser URL bars
+                  {isAndroid
+                    ? 'Adds DocuPulse to Android Open with & Share menus'
+                    : 'Runs full-screen, offline, with zero browser URL bars'}
                 </span>
               </div>
             </div>
             <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold shrink-0">
-              PWA Ready
+              {isAndroid ? 'Android APK' : 'PWA Ready'}
             </span>
           </div>
 
           <p className="text-[11px] text-zinc-600 leading-relaxed">
-            Install DocuPulse onto your home screen or desktop application launcher. Enjoy lightning-fast startup and complete offline hardware isolation.
+            {isAndroid
+              ? 'Download the native Android APK from GitHub Releases. Once installed, DocuPulse appears in your phone’s Open with and Share menus for PDFs and images.'
+              : 'Install DocuPulse onto your home screen or desktop application launcher. Enjoy lightning-fast startup and complete offline hardware isolation.'}
           </p>
 
-          <button
-            onClick={handleInstallClick}
-            className="w-full h-9 rounded-xl bg-zinc-900 hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{isIOS ? 'Instructions for iPhone / iPad' : 'Install DocuPulse App'}</span>
-          </button>
+          {isAndroid ? (
+            <div className="flex flex-col gap-2">
+              <a
+                href={ANDROID_APK_URL}
+                rel="noopener noreferrer"
+                onClick={() => onShowToast?.('Downloading Android APK…')}
+                className="w-full h-9 rounded-xl bg-zinc-900 hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Download Android APK</span>
+              </a>
+              {isInstallable && (
+                <button
+                  onClick={handleInstallClick}
+                  className="w-full h-9 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 transition-all"
+                >
+                  <span>Or install as web app</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              onClick={handleInstallClick}
+              className="w-full h-9 rounded-xl bg-zinc-900 hover:bg-black text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isIOS ? 'Instructions for iPhone / iPad' : 'Install DocuPulse App'}</span>
+            </button>
+          )}
         </div>
 
         {showIOSModal && <InstallGuideModal isIOS={isIOS} onClose={() => setShowIOSModal(false)} />}

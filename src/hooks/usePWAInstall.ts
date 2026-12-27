@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+
+export const ANDROID_APK_URL =
+  'https://github.com/amiitt001/DocuPulse/releases/latest/download/docupulse.apk';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -14,9 +18,15 @@ function notify() {
   listeners.forEach((cb) => cb());
 }
 
+function detectAndroid(): boolean {
+  if (typeof window === 'undefined') return false;
+  return /android/i.test(window.navigator.userAgent);
+}
+
 function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return (
+    Capacitor.isNativePlatform() ||
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
   );
@@ -56,6 +66,7 @@ if (typeof window !== 'undefined') {
 export function usePWAInstall() {
   const [, setTick] = useState(0);
   const [isIOS] = useState<boolean>(detectIOS);
+  const [isAndroid] = useState<boolean>(detectAndroid);
 
   useEffect(() => {
     const update = () => setTick((t) => t + 1);
@@ -85,6 +96,8 @@ export function usePWAInstall() {
     isInstallable: !!cachedPrompt,
     isInstalled: cachedInstalled,
     isIOS,
+    isAndroid,
+    isNative: Capacitor.isNativePlatform(),
     install,
   };
 }
