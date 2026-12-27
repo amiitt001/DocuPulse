@@ -30,6 +30,20 @@ interface QrScannerScreenProps {
   onOpenGenerator: (type: QRPayloadType) => void;
 }
 
+interface NativeBarcodeDetector {
+  detect(source: HTMLVideoElement | HTMLCanvasElement | ImageBitmap): Promise<Array<{ rawValue?: string }>>;
+}
+
+function createBarcodeDetector(): NativeBarcodeDetector | null {
+  try {
+    const Detector = (globalThis as { BarcodeDetector?: new (opts: { formats: string[] }) => NativeBarcodeDetector }).BarcodeDetector;
+    if (!Detector) return null;
+    return new Detector({ formats: ['qr_code'] });
+  } catch {
+    return null;
+  }
+}
+
 const TYPE_ICONS: Record<QRPayloadType, React.ComponentType<{ className?: string }>> = {
   url: Globe,
   text: FileEdit,
@@ -54,46 +68,101 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
 
   const camera = useCamera(!scanned);
 
-  // Continuously decode video frames while camera is live and no code is locked in.
+  // Continuously decode video frames using native BarcodeDetector (when available) + jsQR fallback.
   useEffect(() => {
     if (scanned || !camera.ready) return;
+    let active = true;
     let rafId = 0;
     let lastScan = 0;
+    let frameCount = 0;
+    let busy = false;
+
+    const detector = createBarcodeDetector();
     const canvas = workCanvasRef.current ?? document.createElement('canvas');
     workCanvasRef.current = canvas;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
+
+    const finish = (decoded: string) => {
+      if (!active) return;
+      const type = detectQrPayloadType(decoded);
+      addQrHistoryEntry(type, decoded);
+      setScanned(decoded);
+      setScanError(null);
+      onShowToast('QR code detected');
+    };
+
+    const decodeRegionWithJsQr = (
+      video: HTMLVideoElement,
+      sx: number,
+      sy: number,
+      sw: number,
+      sh: number,
+      maxDim: number,
+    ) => {
+      if (!ctx) return null;
+      const scale = Math.min(1, maxDim / Math.max(sw, sh));
+      const width = Math.max(1, Math.round(sw * scale));
+      const height = Math.max(1, Math.round(sh * scale));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, width, height);
+      const imageData = ctx.getImageData(0, 0, width, height);
+      return decodeQrFromImageData(imageData.data, width, height);
+    };
+
+    const scanFrame = async (video: HTMLVideoElement) => {
+      // 1. Fast native hardware-accelerated BarcodeDetector on full video frame.
+      if (detector) {
+        try {
+          const codes = await detector.detect(video);
+          const value = codes.find((c) => c.rawValue)?.rawValue;
+          if (value) {
+            finish(value);
+            return;
+          }
+        } catch {
+          // Fall through to jsQR.
+        }
+      }
+      if (!active || video.readyState < 2 || !video.videoWidth) return;
+
+      // 2. jsQR fallback: alternate between a high-res center crop (viewfinder) and full frame.
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      let decoded: string | null = null;
+
+      if (frameCount++ % 2 === 0) {
+        const cropSize = Math.round(Math.min(vw, vh) * 0.72);
+        const sx = Math.round((vw - cropSize) / 2);
+        const sy = Math.round((vh - cropSize) / 2);
+        decoded = decodeRegionWithJsQr(video, sx, sy, cropSize, cropSize, 960);
+      } else {
+        decoded = decodeRegionWithJsQr(video, 0, 0, vw, vh, 1280);
+      }
+
+      if (decoded) finish(decoded);
+    };
 
     const tick = (now: number) => {
+      if (!active) return;
       const video = camera.video.current;
-      if (video && video.readyState >= 2 && video.videoWidth > 0 && now - lastScan > 150) {
+      if (!busy && video && video.readyState >= 2 && video.videoWidth > 0 && now - lastScan > 140) {
         lastScan = now;
-        // Scale down large frames for fast responsive decoding.
-        const maxDim = 720;
-        const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
-        const width = Math.max(1, Math.round(video.videoWidth * scale));
-        const height = Math.max(1, Math.round(video.videoHeight * scale));
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width;
-          canvas.height = height;
-        }
-        ctx.drawImage(video, 0, 0, width, height);
-        const imageData = ctx.getImageData(0, 0, width, height);
-        const decoded = decodeQrFromImageData(imageData.data, width, height);
-        if (decoded) {
-          const type = detectQrPayloadType(decoded);
-          addQrHistoryEntry(type, decoded);
-          setScanned(decoded);
-          setScanError(null);
-          onShowToast('QR code detected');
-          return;
-        }
+        busy = true;
+        void scanFrame(video).finally(() => {
+          busy = false;
+        });
       }
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      active = false;
+      cancelAnimationFrame(rafId);
+    };
   }, [scanned, camera.ready, camera.video, onShowToast]);
 
   const handleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -105,20 +174,32 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
     try {
       const bitmap = await createImageBitmap(file);
       try {
-        const canvas = document.createElement('canvas');
-        const maxDim = 1600;
-        const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) throw new Error('Unable to read image.');
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const decoded = decodeQrFromImageData(imageData.data, canvas.width, canvas.height);
+        let decoded: string | null = null;
+        const detector = createBarcodeDetector();
+        if (detector) {
+          try {
+            const codes = await detector.detect(bitmap);
+            decoded = codes.find((c) => c.rawValue)?.rawValue ?? null;
+          } catch {
+            // Fall through to jsQR.
+          }
+        }
         if (!decoded) {
-          setScanError('No QR code found in that image. Try a clearer or closer photo.');
+          const canvas = document.createElement('canvas');
+          const maxDim = 1600;
+          const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+          canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+          canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) throw new Error('Unable to read image.');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          decoded = decodeQrFromImageData(imageData.data, canvas.width, canvas.height);
+        }
+        if (!decoded) {
+          setScanError('No QR code found in that image. Try a clearer, well-lit, or closer photo.');
           return;
         }
         const type = detectQrPayloadType(decoded);
@@ -187,6 +268,14 @@ export const QrScannerScreen: React.FC<QrScannerScreenProps> = ({
             autoPlay
             className="w-full h-full object-cover"
           />
+
+          {/* Loading state while camera initializes */}
+          {!camera.ready && !camera.error && (
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-zinc-300 text-xs">
+              <Camera className="w-7 h-7 animate-pulse" />
+              <span>Starting camera…</span>
+            </div>
+          )}
 
           {/* Viewfinder guide */}
           {camera.ready && (

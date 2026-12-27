@@ -280,13 +280,13 @@ export function renderQrToCanvas(
     ctx.fill();
   };
 
-  // Draw the three finder patterns cleanly for crisp scanning.
+  // Keep finder patterns crisp so the 1:1:3:1:1 timing ratio stays reliable on all scanners.
   const drawFinder = (startRow: number, startCol: number) => {
     const x = (startCol + quietZone) * cell;
     const y = (startRow + quietZone) * cell;
-    const outerRadius = moduleStyle === 'dots' ? cell * 1.8 : moduleStyle === 'smooth' ? cell * 1.1 : 0;
-    const innerRadius = moduleStyle === 'dots' ? cell * 1.1 : moduleStyle === 'smooth' ? cell * 0.7 : 0;
-    const dotRadius = moduleStyle === 'dots' ? cell * 0.85 : moduleStyle === 'smooth' ? cell * 0.45 : 0;
+    const outerRadius = moduleStyle === 'dots' ? cell * 0.6 : moduleStyle === 'smooth' ? cell * 0.4 : 0;
+    const innerRadius = moduleStyle === 'dots' ? cell * 0.35 : moduleStyle === 'smooth' ? cell * 0.25 : 0;
+    const dotRadius = moduleStyle === 'dots' ? cell * 0.35 : moduleStyle === 'smooth' ? cell * 0.2 : 0;
 
     ctx.fillStyle = foreground;
     drawRoundedRect(x, y, cell * 7, cell * 7, outerRadius);
@@ -311,11 +311,17 @@ export function renderQrToCanvas(
       const y = (row + quietZone) * cell;
 
       if (moduleStyle === 'dots') {
+        const radius = cell * 0.485;
         ctx.beginPath();
-        ctx.arc(x + cell / 2, y + cell / 2, cell * 0.44, 0, Math.PI * 2);
+        ctx.arc(x + cell / 2, y + cell / 2, radius, 0, Math.PI * 2);
         ctx.fill();
+        // Connect adjacent orthogonal dots so timing and data runs stay readable on all scanners.
+        const rightFilled = col + 1 < matrix.size && !isFinderModule(row, col + 1, matrix.size) && !isWatermarkCutout(row, col + 1, matrix.size, showWatermark, ecc) && matrix.data[row * matrix.size + col + 1];
+        const downFilled = row + 1 < matrix.size && !isFinderModule(row + 1, col, matrix.size) && !isWatermarkCutout(row + 1, col, matrix.size, showWatermark, ecc) && matrix.data[(row + 1) * matrix.size + col];
+        if (rightFilled) ctx.fillRect(x + cell / 2, y + cell / 2 - radius, cell, radius * 2);
+        if (downFilled) ctx.fillRect(x + cell / 2 - radius, y + cell / 2, radius * 2, cell);
       } else if (moduleStyle === 'smooth') {
-        drawRoundedRect(x + cell * 0.04, y + cell * 0.04, cell * 0.92, cell * 0.92, cell * 0.3);
+        drawRoundedRect(x, y, cell + 0.25, cell + 0.25, cell * 0.24);
       } else {
         // Tiny overlap avoids hairline anti-aliasing gaps between square modules.
         ctx.fillRect(x, y, cell + 0.35, cell + 0.35);

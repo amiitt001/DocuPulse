@@ -63,7 +63,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
 }) => {
   const [fields, setFields] = useState<QrFields>(DEFAULT_QR_FIELDS);
   const [ecc, setEcc] = useState<QRErrorCorrection>('H');
-  const [moduleStyle, setModuleStyle] = useState<QRModuleStyle>('dots');
+  const [moduleStyle, setModuleStyle] = useState<QRModuleStyle>('square');
   const [showWatermark, setShowWatermark] = useState<boolean>(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<QRItem[]>(() => loadQrHistory());

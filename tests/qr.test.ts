@@ -128,6 +128,59 @@ test('QR code remains scannable with watermark cutout at H and Q error correctio
   }
 });
 
+test('dots style QR code decodes with jsQR at Q and H error correction', () => {
+  const payload = 'https://docupulse.app/download';
+  for (const ecc of ['Q', 'H'] as QRErrorCorrection[]) {
+    const matrix = generateQrMatrix(payload, ecc);
+    const scale = 12;
+    const qz = 4;
+    const total = matrix.size + qz * 2;
+    const width = total * scale;
+    const height = total * scale;
+    const data = new Uint8ClampedArray(width * height * 4);
+    data.fill(255);
+    const put = (x: number, y: number) => {
+      const idx = (y * width + x) * 4;
+      data[idx] = 24; data[idx + 1] = 24; data[idx + 2] = 27; data[idx + 3] = 255;
+    };
+    for (let r = 0; r < matrix.size; r++) {
+      for (let c = 0; c < matrix.size; c++) {
+        if (!isFinderModule(r, c, matrix.size) && isWatermarkCutout(r, c, matrix.size, true, ecc)) continue;
+        if (!matrix.data[r * matrix.size + c]) continue;
+        const x0 = (c + qz) * scale;
+        const y0 = (r + qz) * scale;
+        if (!isFinderModule(r, c, matrix.size)) {
+          const cx = x0 + scale / 2;
+          const cy = y0 + scale / 2;
+          const rad = scale * 0.485;
+          for (let y = y0; y < y0 + scale; y++) {
+            for (let x = x0; x < x0 + scale; x++) {
+              if ((x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= rad ** 2) put(x, y);
+            }
+          }
+          const rightFilled = c + 1 < matrix.size && !isFinderModule(r, c + 1, matrix.size) && !isWatermarkCutout(r, c + 1, matrix.size, true, ecc) && matrix.data[r * matrix.size + c + 1];
+          const downFilled = r + 1 < matrix.size && !isFinderModule(r + 1, c, matrix.size) && !isWatermarkCutout(r + 1, c, matrix.size, true, ecc) && matrix.data[(r + 1) * matrix.size + c];
+          if (rightFilled) {
+            for (let y = Math.floor(cy - rad); y < Math.ceil(cy + rad); y++) {
+              for (let x = Math.floor(cx); x < Math.ceil(cx + scale); x++) put(x, y);
+            }
+          }
+          if (downFilled) {
+            for (let y = Math.floor(cy); y < Math.ceil(cy + scale); y++) {
+              for (let x = Math.floor(cx - rad); x < Math.ceil(cx + rad); x++) put(x, y);
+            }
+          }
+        } else {
+          for (let y = y0; y < y0 + scale; y++) {
+            for (let x = x0; x < x0 + scale; x++) put(x, y);
+          }
+        }
+      }
+    }
+    assert.equal(decodeQrFromImageData(data, width, height), payload, `Dots round-trip failed at ECC ${ecc}`);
+  }
+});
+
 test('rejects empty payloads and oversized inputs clearly', () => {
   assert.throws(() => generateQrMatrix('', 'M'), /Enter content/);
   assert.throws(() => generateQrMatrix('x'.repeat(3000), 'H'), /exceeds max capacity/);
