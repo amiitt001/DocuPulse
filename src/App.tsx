@@ -105,6 +105,7 @@ function AppContent() {
         subtitle={headerMeta.subtitle}
         onBack={currentScreen !== 'home' ? handleBack : undefined}
         onOpenSettings={() => navigateTo('settings')}
+        onShowToast={showToast}
       />}
 
       {/* Primary Screen Body Container */}
