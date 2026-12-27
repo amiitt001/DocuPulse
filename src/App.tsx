@@ -13,6 +13,7 @@ import { HomeScreen } from './components/home/HomeScreen';
 import { DocumentViewerScreen } from './components/viewer/DocumentViewerScreen';
 import { EditPdfScreen } from './components/edit/EditPdfScreen';
 import { QrGeneratorScreen } from './components/qr/QrGeneratorScreen';
+import { QrScannerScreen } from './components/qr/QrScannerScreen';
 import { CameraScannerScreen } from './components/scanner/CameraScannerScreen';
 import { FilesScreen } from './components/files/FilesScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
@@ -69,6 +70,11 @@ function AppContent() {
         return {
           title: 'QR Generator',
           subtitle: 'Zero-Cloud Engine',
+        };
+      case 'qr-scan':
+        return {
+          title: 'Scan QR Code',
+          subtitle: 'On-Device Decoder',
         };
       case 'tools': return { title: 'Tools' };
       case 'files':
@@ -141,7 +147,7 @@ function AppContent() {
             <h1 className="mb-4 text-xl font-semibold">Tools</h1>
             {([
               ['scanner', 'Scan document'], ['gallery', 'Import photos to crop'],
-              ['edit-pdf', 'Edit latest PDF'], ['qr', 'Generate QR code'],
+              ['edit-pdf', 'Edit latest PDF'], ['qr', 'Generate QR code'], ['qr-scan', 'Scan QR code'],
             ] as const).map(([screen, label]) => (
               <button key={screen} onClick={() => navigateTo(screen)}
                 className="mb-3 block w-full rounded-xl border border-zinc-200 bg-white p-4 text-left font-medium hover:bg-zinc-50">
@@ -202,6 +208,14 @@ function AppContent() {
             onTypeChange={type => go({ screen: 'qr', type }, true)}
             onBack={handleBack}
             onShowToast={showToast}
+          />
+        )}
+
+        {route.screen === 'qr-scan' && (
+          <QrScannerScreen
+            onBack={handleBack}
+            onShowToast={showToast}
+            onOpenGenerator={type => go({ screen: 'qr', type })}
           />
         )}
 

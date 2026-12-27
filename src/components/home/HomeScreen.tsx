@@ -32,7 +32,7 @@ import {
   History
 } from 'lucide-react';
 import { ScreenType, HomeMode, QRPayloadType, DocItem } from '../../types';
-import { INITIAL_QR_CODES } from '../../data/mockData';
+import { clearQrHistory, loadQrHistory, removeQrHistoryEntry } from '../qr/history';
 import { useSync } from '../../context/SyncContext';
 
 interface HomeScreenProps {
@@ -43,7 +43,7 @@ interface HomeScreenProps {
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpenFile, onShowToast }) => {
-  const [recentQRs, setRecentQRs] = useState(INITIAL_QR_CODES);
+  const [recentQRs, setRecentQRs] = useState(() => loadQrHistory());
   const [selectedPayloadType, setSelectedPayloadType] = useState<QRPayloadType>('url');
 
   const { files, totals, openCacheModal } = useSync();
@@ -59,7 +59,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpen
   ];
 
   const handleClearQRs = () => {
-    setRecentQRs([]);
+    setRecentQRs(clearQrHistory());
     onShowToast('QR History cleared locally');
   };
 
@@ -349,7 +349,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpen
             <div className="flex items-center justify-between">
               <div>
                 <h1 className="text-2xl font-bold text-zinc-900 tracking-tight">QR Tools</h1>
-                <p className="text-sm text-zinc-500">Explore QR formats and sample codes</p>
+                <p className="text-sm text-zinc-500">Create and scan scannable QR codes on-device</p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-900 shadow-sm">
                 <QrCode className="w-7 h-7 stroke-[2]" />
@@ -380,13 +380,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpen
               </div>
               <div className="flex items-center gap-2 pt-1 flex-wrap">
                 <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-xs border border-zinc-200 font-medium">
-                  Preview
+                  Scannable PNG
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-xs border border-zinc-200 font-medium">
-                  Sample data
+                  ECC L–H
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-xs border border-zinc-200 font-medium">
-                  Local
+                  On-device
                 </span>
               </div>
             </div>
@@ -409,7 +409,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpen
                 </div>
                 <ChevronRight className="w-5 h-5 text-zinc-400" />
               </div>
-              <span className="text-xs text-zinc-500">Coming soon</span>
+              <span className="text-xs text-zinc-500">Camera or image upload</span>
             </div>
           </section>
 
@@ -436,7 +436,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpen
                   <button
                     key={item.id}
                     onClick={() => {
-                      if (item.id === 'location') return onNavigate('qr-location');
                       setSelectedPayloadType(item.id);
                       onNavigate('qr', item.id);
                     }}
@@ -505,35 +504,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpen
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      {item.type === 'wifi' && (
-                        <button
-                          onClick={() => onShowToast('Guest Wi-Fi credentials copied!')}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-100 text-zinc-900 text-xs font-semibold border border-zinc-200 hover:bg-zinc-200 active:scale-95 transition-all"
-                        >
-                          <Share2 className="w-3.5 h-3.5" />
-                          <span>Share</span>
-                        </button>
-                      )}
-                      {item.type === 'url' && (
-                        <button
-                          onClick={() => onShowToast(`Opened ${item.payload}`)}
+                      {item.type === 'url' && /^https?:\/\//i.test(item.payload) ? (
+                        <a
+                          href={item.payload}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#18181b] text-white text-xs font-semibold hover:bg-zinc-800 active:scale-95 transition-all"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>Open</span>
-                        </button>
-                      )}
-                      {item.type === 'contact' && (
+                        </a>
+                      ) : (
                         <button
-                          onClick={() => onShowToast('Contact vCard saved locally')}
+                          onClick={() => {
+                            navigator.clipboard?.writeText(item.payload)
+                              .then(() => onShowToast('Copied QR payload'))
+                              .catch(() => onShowToast('Could not copy payload'));
+                          }}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-zinc-100 text-zinc-900 text-xs font-semibold border border-zinc-200 hover:bg-zinc-200 active:scale-95 transition-all"
                         >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          <span>Save</span>
+                          {item.type === 'contact' ? <UserPlus className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                          <span>Copy</span>
                         </button>
                       )}
                       <button
-                        onClick={() => onShowToast(`Options for ${item.title}`)}
+                        onClick={() => {
+                          setRecentQRs(removeQrHistoryEntry(item.id));
+                          onShowToast(`Removed ${item.title}`);
+                        }}
+                        aria-label={`Remove ${item.title}`}
                         className="w-8 h-8 flex items-center justify-center rounded-full text-zinc-500 hover:bg-zinc-100 transition-colors"
                       >
                         <MoreVertical className="w-4 h-4" />
