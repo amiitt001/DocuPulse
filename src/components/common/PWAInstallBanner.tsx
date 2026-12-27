@@ -16,8 +16,8 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
   const [showIOSModal, setShowIOSModal] = useState<boolean>(false);
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
 
-  // Suppress completely if already installed as standalone PWA or running as native APK
-  if (isInstalled || isNative || isDismissed) {
+  // Hide inside the native APK or when dismissed. Keep visible on Android PWAs so users can upgrade to the APK.
+  if (isNative || isDismissed || (isInstalled && !isAndroid)) {
     return null;
   }
 
@@ -47,7 +47,7 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
           className="h-10 min-w-10 justify-center px-2.5 rounded-xl bg-zinc-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
         >
           <Download className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Get App</span>
+          <span>Get App</span>
         </a>
       );
     }
@@ -109,7 +109,7 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
                 <Download className="w-3.5 h-3.5" />
                 <span>Download Android APK</span>
               </a>
-              {isInstallable && (
+              {isInstallable && !isInstalled && (
                 <button
                   onClick={handleInstallClick}
                   className="w-full h-9 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 transition-all"
