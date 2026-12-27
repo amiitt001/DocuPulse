@@ -25,7 +25,6 @@ export function shortcut(screen: ScreenType, files: DocItem[], type?: QRPayloadT
 
 export const previewTools = {
   merge: 'Merge PDF', split: 'Split PDF', compress: 'Compress PDF', 'pdf-images': 'PDF to Images',
-  'qr-scan': 'Scan QR Code', 'qr-location': 'Location QR code',
 };
 
 const paths = {
@@ -50,10 +49,11 @@ export function routeUrl(route: Route) {
 
 export function parseRoute(url: URL): Route {
   const path = url.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/qr/location') return { screen: 'qr', type: 'location' };
   for (const [screen, value] of Object.entries(paths)) {
     if (path === value) return { screen: screen as keyof typeof paths };
   }
-  const qr = path.match(/^\/qr\/generate(?:\/(url|text|wifi|contact|email|phone))?$/);
+  const qr = path.match(/^\/qr\/generate(?:\/(url|text|wifi|contact|email|phone|location))?$/);
   if (qr) return { screen: 'qr', type: qr[1] as QRPayloadType | undefined };
   const pdf = path.match(/^\/pdf\/(view|edit)\/([a-zA-Z0-9_-]+)$/);
   if (pdf) {

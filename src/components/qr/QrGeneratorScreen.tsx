@@ -1,26 +1,43 @@
-import React, { useState } from 'react';
-import { 
-  ShieldCheck, 
-  History, 
-  Globe, 
-  FileEdit, 
-  Wifi, 
-  User, 
-  Mail, 
-  Phone, 
-  Clipboard, 
-  X, 
-  Bolt, 
-  Activity, 
-  Square, 
-  Circle, 
-  Disc, 
-  Check, 
-  Share2, 
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ShieldCheck,
+  History,
+  Globe,
+  FileEdit,
+  Wifi,
+  User,
+  Mail,
+  Phone,
+  MapPin,
+  Clipboard,
+  X,
+  Bolt,
+  Square,
+  Circle,
+  Disc,
+  Check,
+  Share2,
   Download,
-  Lock
+  AlertTriangle,
+  Trash2,
+  Copy,
 } from 'lucide-react';
-import { QRPayloadType, QRErrorCorrection, QRModuleStyle } from '../../types';
+import { QRPayloadType, QRErrorCorrection, QRModuleStyle, QRItem } from '../../types';
+import {
+  DEFAULT_QR_FIELDS,
+  QR_MAX_BYTES,
+  buildQrPayload,
+  generateQrMatrix,
+  renderQrToCanvas,
+  type QrFields,
+  type WifiSecurity,
+} from './qr';
+import {
+  addQrHistoryEntry,
+  clearQrHistory,
+  loadQrHistory,
+  removeQrHistoryEntry,
+} from './history';
 
 interface QrGeneratorProps {
   initialType?: QRPayloadType;
@@ -29,46 +46,70 @@ interface QrGeneratorProps {
   onShowToast: (msg: string) => void;
 }
 
+const PAYLOAD_TABS: { id: QRPayloadType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'url', label: 'URL', icon: Globe },
+  { id: 'text', label: 'Text', icon: FileEdit },
+  { id: 'wifi', label: 'Wi-Fi', icon: Wifi },
+  { id: 'contact', label: 'Contact', icon: User },
+  { id: 'email', label: 'Email', icon: Mail },
+  { id: 'phone', label: 'Phone', icon: Phone },
+  { id: 'location', label: 'Location', icon: MapPin },
+];
+
 export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
   initialType: payloadType = 'url',
   onTypeChange,
-  onBack,
   onShowToast,
 }) => {
-  const [urlInput, setUrlInput] = useState<string>('https://docupulse.app/download');
-  const [textInput, setTextInput] = useState<string>('DocuPulse local secure document token');
-  const [wifiSsid, setWifiSsid] = useState<string>('Office-Guest');
-  const [wifiPass, setWifiPass] = useState<string>('securePassword123');
-  const [contactName, setContactName] = useState<string>('Dr. Aris Vance');
-  const [contactPhone, setContactPhone] = useState<string>('+1 555-019-2834');
-  const [contactEmail, setContactEmail] = useState<string>('aris@docupulse.local');
-
+  const [fields, setFields] = useState<QrFields>(DEFAULT_QR_FIELDS);
   const [ecc, setEcc] = useState<QRErrorCorrection>('H');
-  const [moduleStyle, setModuleStyle] = useState<QRModuleStyle>('dots');
+  const [moduleStyle, setModuleStyle] = useState<QRModuleStyle>('square');
   const [showWatermark, setShowWatermark] = useState<boolean>(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState<QRItem[]>(() => loadQrHistory());
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Compute active payload text
-  const getActivePayload = (): string => {
-    switch (payloadType) {
-      case 'url':
-        return urlInput;
-      case 'text':
-        return textInput;
-      case 'wifi':
-        return `WIFI:S:${wifiSsid};T:WPA;P:${wifiPass};;`;
-      case 'contact':
-        return `BEGIN:VCARD\nVERSION:3.0\nFN:${contactName}\nTEL:${contactPhone}\nEMAIL:${contactEmail}\nEND:VCARD`;
-      case 'email':
-        return `mailto:${contactEmail}?subject=DocuPulse%20Export`;
-      case 'phone':
-        return `tel:${contactPhone}`;
-      default:
-        return urlInput;
-    }
+  const updateField = <K extends keyof QrFields>(key: K, value: QrFields[K]) => {
+    setFields((prev) => ({ ...prev, [key]: value }));
   };
 
-  const payloadString = getActivePayload();
-  const byteLength = new Blob([payloadString]).size;
+  const payloadString = useMemo(
+    () => buildQrPayload(payloadType, fields),
+    [payloadType, fields],
+  );
+  const byteLength = useMemo(
+    () => new TextEncoder().encode(payloadString).length,
+    [payloadString],
+  );
+
+  const qrResult = useMemo(() => {
+    if (!payloadString) {
+      return { matrix: null, error: 'Enter content above to generate a QR code.', renderMs: 0 };
+    }
+    const start = performance.now();
+    try {
+      const matrix = generateQrMatrix(payloadString, ecc);
+      return { matrix, error: null, renderMs: Math.max(0.1, performance.now() - start) };
+    } catch (err) {
+      return {
+        matrix: null,
+        error: err instanceof Error ? err.message : 'Unable to encode payload.',
+        renderMs: 0,
+      };
+    }
+  }, [payloadString, ecc]);
+
+  useEffect(() => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas || !qrResult.matrix) return;
+    renderQrToCanvas(canvas, qrResult.matrix, {
+      moduleStyle,
+      showWatermark,
+      ecc,
+      pixelSize: 640,
+      quietZone: 4,
+    });
+  }, [qrResult.matrix, moduleStyle, showWatermark, ecc]);
 
   const eccDescriptions: Record<QRErrorCorrection, string> = {
     L: 'Level L (7% Recovery)',
@@ -79,124 +120,184 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
 
   const handlePasteClipboard = async () => {
     try {
-      if (navigator.clipboard && navigator.clipboard.readText) {
-        const text = await navigator.clipboard.readText();
-        if (text) {
-          if (payloadType === 'url') setUrlInput(text);
-          else if (payloadType === 'text') setTextInput(text);
-          onShowToast('Pasted from clipboard');
-          return;
+      if (!navigator.clipboard?.readText) {
+        onShowToast('Clipboard read is unavailable in this browser');
+        return;
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text) {
+        onShowToast('Clipboard is empty');
+        return;
+      }
+      switch (payloadType) {
+        case 'url':
+          updateField('url', text);
+          break;
+        case 'text':
+          updateField('text', text);
+          break;
+        case 'wifi':
+          updateField('wifiSsid', text);
+          break;
+        case 'contact':
+          updateField('contactName', text);
+          break;
+        case 'email':
+          updateField('emailTo', text);
+          break;
+        case 'phone':
+          updateField('phone', text);
+          break;
+        case 'location': {
+          const match = text.match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+          if (match) {
+            updateField('latitude', match[1]);
+            updateField('longitude', match[2]);
+          } else {
+            onShowToast('Expected "latitude, longitude"');
+            return;
+          }
+          break;
         }
       }
-    } catch (_) {}
-    setUrlInput('https://docupulse.app/local-docs');
-    onShowToast('Clipboard sample inserted');
-  };
-
-  const handleClear = () => {
-    if (payloadType === 'url') setUrlInput('');
-    else if (payloadType === 'text') setTextInput('');
-    onShowToast('Field cleared');
-  };
-
-  const handleShare = () => {
-    if (navigator.share) {
-      navigator.share({
-        title: 'DocuPulse QR Code',
-        text: payloadString,
-      }).catch(() => {});
-    } else {
-      navigator.clipboard?.writeText(payloadString);
-      onShowToast('QR Link copied to clipboard');
+      onShowToast('Pasted from clipboard');
+    } catch {
+      onShowToast('Clipboard permission denied');
     }
+  };
+
+  const handleCopyPayload = async () => {
+    if (!payloadString) return;
+    try {
+      await navigator.clipboard.writeText(payloadString);
+      onShowToast('Payload copied to clipboard');
+    } catch {
+      onShowToast('Could not copy to clipboard');
+    }
+  };
+
+  const handleShare = async () => {
+    if (!qrResult.matrix) {
+      onShowToast('Generate a valid QR code first');
+      return;
+    }
+    setHistory(addQrHistoryEntry(payloadType, payloadString));
+    try {
+      if (navigator.share) {
+        const exportCanvas = document.createElement('canvas');
+        renderQrToCanvas(exportCanvas, qrResult.matrix, {
+          moduleStyle,
+          showWatermark,
+          ecc,
+          pixelSize: 1024,
+          quietZone: 4,
+        });
+        const blob = await new Promise<Blob | null>((resolve) =>
+          exportCanvas.toBlob(resolve, 'image/png'),
+        );
+        if (blob) {
+          const file = new File([blob], `DocuPulse_QR_${payloadType}.png`, { type: 'image/png' });
+          if (navigator.canShare?.({ files: [file] })) {
+            await navigator.share({ title: 'DocuPulse QR Code', text: payloadString, files: [file] });
+            return;
+          }
+        }
+        await navigator.share({ title: 'DocuPulse QR Code', text: payloadString });
+        return;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
+    }
+    await handleCopyPayload();
   };
 
   const handleSavePng = () => {
-    // Generate a downloadable PNG image from canvas
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, 512, 512);
-
-      // Draw high resolution QR simulation
-      ctx.fillStyle = '#18181b';
-
-      // Corner finders
-      const drawFinder = (x: number, y: number) => {
-        ctx.fillRect(x, y, 110, 110);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x + 18, y + 18, 74, 74);
-        ctx.fillStyle = '#18181b';
-        ctx.fillRect(x + 36, y + 36, 38, 38);
-      };
-
-      drawFinder(40, 40);
-      drawFinder(362, 40);
-      drawFinder(40, 362);
-
-      // Data dots
-      for (let r = 0; r < 24; r++) {
-        for (let c = 0; c < 24; c++) {
-          const inCorner =
-            (r < 8 && c < 8) || (r < 8 && c > 15) || (r > 15 && c < 8);
-          if (!inCorner && (r * c + r + c) % 3 !== 0) {
-            const posX = 50 + c * 17.5;
-            const posY = 50 + r * 17.5;
-            if (moduleStyle === 'dots') {
-              ctx.beginPath();
-              ctx.arc(posX, posY, 6, 0, Math.PI * 2);
-              ctx.fill();
-            } else if (moduleStyle === 'smooth') {
-              ctx.beginPath();
-              ctx.roundRect(posX - 6, posY - 6, 12, 12, 4);
-              ctx.fill();
-            } else {
-              ctx.fillRect(posX - 6, posY - 6, 12, 12);
-            }
-          }
-        }
-      }
-
-      // Watermark center badge if enabled
-      if (showWatermark) {
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(256, 256, 42, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#e4e4e7';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        ctx.fillStyle = '#18181b';
-        ctx.beginPath();
-        ctx.arc(256, 256, 34, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(240, 256);
-        ctx.lineTo(248, 264);
-        ctx.lineTo(256, 246);
-        ctx.lineTo(264, 260);
-        ctx.lineTo(272, 256);
-        ctx.stroke();
-      }
-
-      const a = document.createElement('a');
-      a.download = `DocuPulse_QR_${Date.now()}.png`;
-      a.href = canvas.toDataURL('image/png');
-      a.click();
-      onShowToast('Saved QR Code PNG to device');
+    if (!qrResult.matrix) {
+      onShowToast('Generate a valid QR code first');
+      return;
     }
+    const canvas = document.createElement('canvas');
+    renderQrToCanvas(canvas, qrResult.matrix, {
+      moduleStyle,
+      showWatermark,
+      ecc,
+      pixelSize: 1024,
+      quietZone: 4,
+    });
+    const a = document.createElement('a');
+    a.download = `DocuPulse_QR_${payloadType}_${Date.now()}.png`;
+    a.href = canvas.toDataURL('image/png');
+    a.click();
+    setHistory(addQrHistoryEntry(payloadType, payloadString));
+    onShowToast('Saved scannable QR PNG (1024×1024)');
+  };
+
+  const handleUseLocation = () => {
+    if (!navigator.geolocation) {
+      onShowToast('Geolocation is unavailable in this browser');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        updateField('latitude', pos.coords.latitude.toFixed(6));
+        updateField('longitude', pos.coords.longitude.toFixed(6));
+        onShowToast('Current location inserted');
+      },
+      () => onShowToast('Location permission denied'),
+    );
+  };
+
+  const handleRestoreHistory = (item: QRItem) => {
+    onTypeChange(item.type);
+    switch (item.type) {
+      case 'url':
+        updateField('url', item.payload);
+        break;
+      case 'text':
+        updateField('text', item.payload);
+        break;
+      case 'email':
+        updateField('emailTo', item.payload.replace(/^mailto:/i, '').split('?')[0]);
+        break;
+      case 'phone':
+        updateField('phone', item.payload.replace(/^tel:/i, ''));
+        break;
+      case 'location': {
+        const coords = item.payload.replace(/^geo:/i, '').split('?')[0].split(',');
+        if (coords.length >= 2) {
+          updateField('latitude', coords[0]);
+          updateField('longitude', coords[1]);
+        }
+        break;
+      }
+      case 'wifi': {
+        const ssid = item.payload.match(/S:((?:\\.|[^;])*)/)?.[1]?.replace(/\\(.)/g, '$1') ?? '';
+        const pass = item.payload.match(/P:((?:\\.|[^;])*)/)?.[1]?.replace(/\\(.)/g, '$1') ?? '';
+        const sec = item.payload.match(/T:([^;]*)/)?.[1];
+        updateField('wifiSsid', ssid);
+        updateField('wifiPass', pass);
+        updateField('wifiSecurity', sec === 'WEP' || sec === 'nopass' ? sec : 'WPA');
+        updateField('wifiHidden', /H:true/i.test(item.payload));
+        break;
+      }
+      case 'contact': {
+        const fn = item.payload.match(/^FN:(.+)$/m)?.[1] ?? '';
+        const org = item.payload.match(/^ORG:(.+)$/m)?.[1] ?? '';
+        const tel = item.payload.match(/^TEL:(.+)$/m)?.[1] ?? '';
+        const email = item.payload.match(/^EMAIL:(.+)$/m)?.[1] ?? '';
+        updateField('contactName', fn.replace(/\\(.)/g, '$1'));
+        updateField('contactOrg', org.replace(/\\(.)/g, '$1'));
+        updateField('contactPhone', tel.replace(/\\(.)/g, '$1'));
+        updateField('contactEmail', email.replace(/\\(.)/g, '$1'));
+        break;
+      }
+    }
+    setHistoryOpen(false);
+    onShowToast(`Loaded ${item.title}`);
   };
 
   return (
-    <div className="flex flex-col w-full max-w-2xl mx-auto pt-20 pb-32 px-4 select-none relative">
+    <div className="flex flex-col w-full max-w-2xl mx-auto pt-20 pb-32 px-4 relative">
       {/* Sub-Header / Privacy Callout & History Action */}
       <div className="flex items-center justify-between py-2 mb-3">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 border border-zinc-200">
@@ -204,34 +305,27 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
           <span className="text-xs text-zinc-800 font-semibold">Zero-Cloud Engine</span>
         </div>
         <button
-          onClick={() => onShowToast('3 previous QR codes in history')}
+          onClick={() => {
+            setHistory(loadQrHistory());
+            setHistoryOpen(true);
+          }}
           className="h-8 px-3 rounded-full bg-zinc-100 hover:bg-zinc-200/80 border border-zinc-200 flex items-center gap-1.5 text-zinc-700 transition-all active:scale-95 shadow-sm"
         >
           <History className="w-3.5 h-3.5 text-zinc-800" />
           <span className="text-xs text-zinc-900 font-semibold">History</span>
-          <span className="w-1.5 h-1.5 rounded-full bg-[#18181b]" />
+          <span className="text-[11px] font-bold text-zinc-600">({history.length})</span>
         </button>
       </div>
 
-      {/* Content Type Horizontal Pill Strip */}
+      {/* Content Type Pill Strip */}
       <section className="mb-4 flex flex-wrap items-center gap-2 py-1">
-        {[
-          { id: 'url' as QRPayloadType, label: 'URL', icon: Globe },
-          { id: 'text' as QRPayloadType, label: 'Text', icon: FileEdit },
-          { id: 'wifi' as QRPayloadType, label: 'Wi-Fi', icon: Wifi },
-          { id: 'contact' as QRPayloadType, label: 'Contact', icon: User },
-          { id: 'email' as QRPayloadType, label: 'Email', icon: Mail },
-          { id: 'phone' as QRPayloadType, label: 'Phone', icon: Phone },
-        ].map((item) => {
+        {PAYLOAD_TABS.map((item) => {
           const isSelected = payloadType === item.id;
           const Icon = item.icon;
           return (
             <button
               key={item.id}
-              onClick={() => {
-                onTypeChange(item.id);
-                onShowToast(`Switched to ${item.label} payload`);
-              }}
+              onClick={() => onTypeChange(item.id)}
               className={`shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${
                 isSelected
                   ? 'bg-[#18181b] text-white'
@@ -255,14 +349,26 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
             {payloadType === 'contact' && 'Contact vCard Details'}
             {payloadType === 'email' && 'Email Recipient & Body'}
             {payloadType === 'phone' && 'Telephone Number'}
+            {payloadType === 'location' && 'Geographic Coordinates'}
           </label>
-          <button
-            onClick={handlePasteClipboard}
-            className="inline-flex items-center gap-1 text-zinc-700 hover:text-zinc-900 text-xs font-bold transition-colors active:scale-95"
-          >
-            <Clipboard className="w-3.5 h-3.5" />
-            <span>Paste Clipboard</span>
-          </button>
+          <div className="flex items-center gap-3">
+            {payloadString && (
+              <button
+                onClick={() => void handleCopyPayload()}
+                className="inline-flex items-center gap-1 text-zinc-500 hover:text-zinc-900 text-xs font-semibold transition-colors"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </button>
+            )}
+            <button
+              onClick={() => void handlePasteClipboard()}
+              className="inline-flex items-center gap-1 text-zinc-700 hover:text-zinc-900 text-xs font-bold transition-colors active:scale-95"
+            >
+              <Clipboard className="w-3.5 h-3.5" />
+              <span>Paste</span>
+            </button>
+          </div>
         </div>
 
         {payloadType === 'url' && (
@@ -270,14 +376,15 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
             <Globe className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
             <input
               type="url"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              placeholder="https://..."
+              value={fields.url}
+              onChange={(e) => updateField('url', e.target.value)}
+              placeholder="https://example.com"
               className="w-full h-11 pl-9 pr-9 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400 transition-all"
             />
-            {urlInput && (
+            {fields.url && (
               <button
-                onClick={handleClear}
+                onClick={() => updateField('url', '')}
+                aria-label="Clear URL"
                 className="absolute right-3 text-zinc-400 hover:text-zinc-700"
               >
                 <X className="w-4 h-4" />
@@ -289,56 +396,178 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
         {payloadType === 'text' && (
           <textarea
             rows={3}
-            value={textInput}
-            onChange={(e) => setTextInput(e.target.value)}
+            value={fields.text}
+            onChange={(e) => updateField('text', e.target.value)}
             placeholder="Enter text to encode into QR..."
             className="w-full p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400 transition-all resize-none"
           />
         )}
 
         {payloadType === 'wifi' && (
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <input
               type="text"
-              value={wifiSsid}
-              onChange={(e) => setWifiSsid(e.target.value)}
+              value={fields.wifiSsid}
+              onChange={(e) => updateField('wifiSsid', e.target.value)}
               placeholder="Network Name (SSID)"
-              className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white"
+              className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
             />
-            <input
-              type="password"
-              value={wifiPass}
-              onChange={(e) => setWifiPass(e.target.value)}
-              placeholder="Network Password (WPA2)"
-              className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white"
-            />
+            <div className="grid grid-cols-3 gap-2">
+              {(['WPA', 'WEP', 'nopass'] as WifiSecurity[]).map((sec) => (
+                <button
+                  key={sec}
+                  onClick={() => updateField('wifiSecurity', sec)}
+                  className={`h-9 rounded-xl text-xs font-semibold border transition-all ${
+                    fields.wifiSecurity === sec
+                      ? 'bg-[#18181b] text-white border-[#18181b]'
+                      : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                  }`}
+                >
+                  {sec === 'nopass' ? 'Open' : sec}
+                </button>
+              ))}
+            </div>
+            {fields.wifiSecurity !== 'nopass' && (
+              <input
+                type="text"
+                value={fields.wifiPass}
+                onChange={(e) => updateField('wifiPass', e.target.value)}
+                placeholder="Network Password"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+              />
+            )}
+            <label className="flex items-center gap-2 text-xs text-zinc-700 font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={fields.wifiHidden}
+                onChange={(e) => updateField('wifiHidden', e.target.checked)}
+                className="rounded border-zinc-300"
+              />
+              Hidden network
+            </label>
           </div>
         )}
 
         {payloadType === 'contact' && (
           <div className="space-y-2">
-            <input
-              type="text"
-              value={contactName}
-              onChange={(e) => setContactName(e.target.value)}
-              placeholder="Full Name"
-              className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white"
-            />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={fields.contactName}
+                onChange={(e) => updateField('contactName', e.target.value)}
+                placeholder="Full Name"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+              />
+              <input
+                type="text"
+                value={fields.contactOrg}
+                onChange={(e) => updateField('contactOrg', e.target.value)}
+                placeholder="Organization (optional)"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="tel"
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
+                value={fields.contactPhone}
+                onChange={(e) => updateField('contactPhone', e.target.value)}
                 placeholder="Phone Number"
-                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
               />
               <input
                 type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
+                value={fields.contactEmail}
+                onChange={(e) => updateField('contactEmail', e.target.value)}
                 placeholder="Email Address"
-                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
               />
+            </div>
+          </div>
+        )}
+
+        {payloadType === 'email' && (
+          <div className="space-y-2">
+            <input
+              type="email"
+              value={fields.emailTo}
+              onChange={(e) => updateField('emailTo', e.target.value)}
+              placeholder="recipient@example.com"
+              className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+            />
+            <input
+              type="text"
+              value={fields.emailSubject}
+              onChange={(e) => updateField('emailSubject', e.target.value)}
+              placeholder="Subject (optional)"
+              className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+            />
+            <textarea
+              rows={2}
+              value={fields.emailBody}
+              onChange={(e) => updateField('emailBody', e.target.value)}
+              placeholder="Message body (optional)"
+              className="w-full p-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400 resize-none"
+            />
+          </div>
+        )}
+
+        {payloadType === 'phone' && (
+          <div className="relative flex items-center">
+            <Phone className="w-4 h-4 text-zinc-400 absolute left-3 pointer-events-none" />
+            <input
+              type="tel"
+              value={fields.phone}
+              onChange={(e) => updateField('phone', e.target.value)}
+              placeholder="+1 555-019-2834"
+              className="w-full h-11 pl-9 pr-9 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400 transition-all"
+            />
+            {fields.phone && (
+              <button
+                onClick={() => updateField('phone', '')}
+                aria-label="Clear phone"
+                className="absolute right-3 text-zinc-400 hover:text-zinc-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {payloadType === 'location' && (
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                step="any"
+                value={fields.latitude}
+                onChange={(e) => updateField('latitude', e.target.value)}
+                placeholder="Latitude (-90 to 90)"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+              />
+              <input
+                type="number"
+                step="any"
+                value={fields.longitude}
+                onChange={(e) => updateField('longitude', e.target.value)}
+                placeholder="Longitude (-180 to 180)"
+                className="w-full h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+              />
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={fields.locationLabel}
+                onChange={(e) => updateField('locationLabel', e.target.value)}
+                placeholder="Label (optional)"
+                className="flex-1 h-10 px-3 rounded-xl bg-zinc-50 border border-zinc-200 text-zinc-900 text-sm focus:outline-none focus:bg-white focus:border-zinc-400"
+              />
+              <button
+                onClick={handleUseLocation}
+                className="h-10 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-semibold text-zinc-900 flex items-center gap-1.5 shrink-0"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>Use GPS</span>
+              </button>
             </div>
           </div>
         )}
@@ -350,104 +579,53 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
               Payload: <strong className="text-zinc-900">{byteLength}</strong> bytes
             </span>
           </span>
-          <span>Max capacity: 2,953 bytes ({ecc})</span>
+          <span>
+            Max: {QR_MAX_BYTES[ecc].toLocaleString()} bytes ({ecc})
+          </span>
         </div>
       </div>
 
-      {/* Real-Time Live QR Preview Card */}
+      {/* Real-Time Scannable QR Preview Card */}
       <div className="bg-white rounded-2xl p-4 border border-zinc-200/90 shadow-sm mb-4 flex flex-col items-center">
         <div className="w-full flex items-center justify-between mb-3">
-          <span className="text-sm font-bold text-zinc-900">Matrix Preview</span>
+          <span className="text-sm font-bold text-zinc-900">Scannable Preview</span>
           <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-800 text-xs font-bold">
-            <Bolt className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900 animate-pulse" />
-            <span>Live Engine</span>
+            <Bolt className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900" />
+            <span>
+              {qrResult.matrix ? `Version ${qrResult.matrix.version} • ${qrResult.matrix.size}×${qrResult.matrix.size}` : 'Waiting'}
+            </span>
           </div>
         </div>
 
-        {/* Scannable Matrix Canvas Frame */}
-        <div className="relative w-full max-w-64 aspect-square rounded-2xl bg-white p-3 border border-zinc-200 shadow-sm flex items-center justify-center">
-          {/* Vector QR Graphic */}
-          <svg className="w-full h-full text-[#18181b]" viewBox="0 0 200 200" fill="currentColor">
-            {/* Corner Finder Patterns (Top-Left) */}
-            <rect x="12" y="12" width="48" height="48" rx={moduleStyle === 'dots' ? '12' : moduleStyle === 'smooth' ? '8' : '2'} />
-            <rect x="20" y="20" width="32" height="32" rx="4" fill="#ffffff" />
-            <rect x="26" y="26" width="20" height="20" rx={moduleStyle === 'dots' ? '6' : '2'} />
-
-            {/* Corner Finder Patterns (Top-Right) */}
-            <rect x="140" y="12" width="48" height="48" rx={moduleStyle === 'dots' ? '12' : moduleStyle === 'smooth' ? '8' : '2'} />
-            <rect x="148" y="20" width="32" height="32" rx="4" fill="#ffffff" />
-            <rect x="154" y="26" width="20" height="20" rx={moduleStyle === 'dots' ? '6' : '2'} />
-
-            {/* Corner Finder Patterns (Bottom-Left) */}
-            <rect x="12" y="140" width="48" height="48" rx={moduleStyle === 'dots' ? '12' : moduleStyle === 'smooth' ? '8' : '2'} />
-            <rect x="20" y="148" width="32" height="32" rx="4" fill="#ffffff" />
-            <rect x="26" y="154" width="20" height="20" rx={moduleStyle === 'dots' ? '6' : '2'} />
-
-            {/* Matrix Data Modules */}
-            {[
-              [70, 18], [82, 18], [94, 18], [118, 18], [130, 18],
-              [70, 30], [94, 30], [106, 30], [118, 30],
-              [70, 42], [82, 42], [106, 42], [130, 42],
-              [82, 54], [94, 54], [118, 54],
-              [18, 70], [30, 70], [42, 70], [54, 70], [66, 70], [78, 70], [122, 70], [134, 70], [146, 70], [170, 70], [182, 70],
-              [18, 82], [42, 82], [66, 82], [134, 82], [158, 82], [182, 82],
-              [18, 118], [30, 118], [42, 118], [66, 118], [78, 118], [122, 118], [146, 118], [170, 118],
-              [18, 130], [42, 130], [54, 130], [66, 130], [134, 130], [158, 130], [182, 130],
-              [70, 146], [94, 146], [106, 146], [130, 146], [142, 146], [166, 146], [178, 146],
-              [82, 158], [118, 158], [142, 158], [154, 158], [178, 158],
-              [70, 170], [82, 170], [106, 170], [130, 170], [166, 170], [178, 170],
-              [94, 182], [118, 182], [142, 182], [154, 182],
-            ].map(([cx, cy], i) => {
-              if (moduleStyle === 'dots') {
-                return <circle key={i} cx={cx} cy={cy} r="4.5" />;
-              } else if (moduleStyle === 'smooth') {
-                return (
-                  <rect
-                    key={i}
-                    x={cx - 4.5}
-                    y={cy - 4.5}
-                    width="9"
-                    height="9"
-                    rx="3"
-                  />
-                );
-              } else {
-                return (
-                  <rect
-                    key={i}
-                    x={cx - 4.5}
-                    y={cy - 4.5}
-                    width="9"
-                    height="9"
-                  />
-                );
-              }
-            })}
-          </svg>
-
-          {/* Center Brand Logo Watermark */}
-          {showWatermark && (
-            <div className="absolute w-12 h-12 rounded-full bg-white shadow-md border border-zinc-200 flex items-center justify-center p-1 transition-transform">
-              <div className="w-full h-full rounded-full bg-[#18181b] flex items-center justify-center text-white shadow-sm">
-                <Activity className="w-5 h-5 stroke-[2.5]" />
-              </div>
+        <div className="relative w-full max-w-64 aspect-square rounded-2xl bg-white p-2 border border-zinc-200 shadow-sm flex items-center justify-center">
+          {qrResult.matrix ? (
+            <canvas
+              ref={previewCanvasRef}
+              aria-label={`QR code for ${payloadString}`}
+              className="w-full h-full object-contain rounded-lg"
+            />
+          ) : (
+            <div className="p-4 text-center flex flex-col items-center gap-2 text-zinc-500">
+              <AlertTriangle className="w-7 h-7 text-amber-500" />
+              <p className="text-xs font-medium">{qrResult.error}</p>
             </div>
           )}
         </div>
 
-        {/* Feedback Pill */}
-        <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-medium">
-          <Check className="w-3.5 h-3.5 text-zinc-900 stroke-[3]" />
-          <span>Rendered instantly on-device in 8ms</span>
-        </div>
+        {qrResult.matrix && (
+          <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs font-medium">
+            <Check className="w-3.5 h-3.5 text-zinc-900 stroke-[3]" />
+            <span>Encoded on-device in {qrResult.renderMs.toFixed(1)} ms</span>
+          </div>
+        )}
       </div>
 
       {/* Vector Customization Panel */}
       <div className="bg-white rounded-2xl p-4 border border-zinc-200/90 shadow-sm mb-6">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-bold text-zinc-900">Vector Customization</h2>
+          <h2 className="text-sm font-bold text-zinc-900">Customization</h2>
           <span className="text-[11px] text-zinc-500 uppercase tracking-wider font-semibold">
-            M3 Optics
+            ISO/IEC 18004
           </span>
         </div>
 
@@ -463,10 +641,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
               return (
                 <button
                   key={level}
-                  onClick={() => {
-                    setEcc(level);
-                    onShowToast(`Error correction set to ${level}`);
-                  }}
+                  onClick={() => setEcc(level)}
                   className={`h-9 rounded-xl text-xs font-bold transition-all active:scale-95 ${
                     isSelected
                       ? 'bg-[#18181b] text-white shadow-sm'
@@ -494,10 +669,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
               return (
                 <button
                   key={st.id}
-                  onClick={() => {
-                    setModuleStyle(st.id);
-                    onShowToast(`Geometry style: ${st.label}`);
-                  }}
+                  onClick={() => setModuleStyle(st.id)}
                   className={`h-10 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all active:scale-95 ${
                     isSelected
                       ? 'bg-[#18181b] text-white shadow-sm'
@@ -520,14 +692,17 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
             </div>
             <div>
               <span className="block text-xs font-bold text-zinc-900">DocuPulse Watermark</span>
-              <span className="block text-[11px] text-zinc-500">Recommended with 25%+ ECC</span>
+              <span className="block text-[11px] text-zinc-500">
+                {showWatermark && (ecc === 'L' || ecc === 'M')
+                  ? 'Tip: use Q or H ECC for best scan reliability'
+                  : 'Safe cutout sized for error correction'}
+              </span>
             </div>
           </div>
           <button
-            onClick={() => {
-              setShowWatermark(!showWatermark);
-              onShowToast(!showWatermark ? 'Watermark enabled' : 'Watermark hidden');
-            }}
+            role="switch"
+            aria-checked={showWatermark}
+            onClick={() => setShowWatermark(!showWatermark)}
             className={`w-12 h-7 rounded-full p-0.5 transition-colors relative flex items-center ${
               showWatermark ? 'bg-[#18181b]' : 'bg-zinc-300'
             }`}
@@ -547,8 +722,9 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
       <div className="fixed bottom-0 left-0 right-0 p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] bg-white/95 backdrop-blur-xl border-t border-zinc-200 z-40 max-w-2xl mx-auto">
         <div className="grid grid-cols-2 gap-3">
           <button
-            onClick={handleShare}
-            className="h-12 rounded-full bg-zinc-100 hover:bg-zinc-200 border border-zinc-300 text-zinc-900 text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95"
+            onClick={() => void handleShare()}
+            disabled={!qrResult.matrix}
+            className="h-12 rounded-full bg-zinc-100 hover:bg-zinc-200 border border-zinc-300 text-zinc-900 text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-95 disabled:opacity-50"
           >
             <Share2 className="w-4 h-4" />
             <span>Share QR</span>
@@ -556,13 +732,85 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
 
           <button
             onClick={handleSavePng}
-            className="h-12 rounded-full bg-[#18181b] hover:bg-zinc-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
+            disabled={!qrResult.matrix}
+            className="h-12 rounded-full bg-[#18181b] hover:bg-zinc-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95 disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
             <span>Save PNG</span>
           </button>
         </div>
       </div>
+
+      {/* History Modal */}
+      {historyOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="QR History"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-4"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[80vh] bg-white rounded-2xl border border-zinc-200 shadow-xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-200">
+              <h3 className="text-sm font-bold text-zinc-900">QR History ({history.length})</h3>
+              <div className="flex items-center gap-2">
+                {history.length > 0 && (
+                  <button
+                    onClick={() => {
+                      setHistory(clearQrHistory());
+                      onShowToast('QR history cleared');
+                    }}
+                    className="text-xs font-semibold text-red-600 hover:bg-red-50 px-2 py-1 rounded"
+                  >
+                    Clear all
+                  </button>
+                )}
+                <button
+                  onClick={() => setHistoryOpen(false)}
+                  aria-label="Close history"
+                  className="p-1 text-zinc-500 hover:text-zinc-900"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto p-3 space-y-2">
+              {history.length === 0 ? (
+                <p className="py-8 text-center text-xs text-zinc-500">
+                  Saved, shared, and scanned QR codes appear here.
+                </p>
+              ) : (
+                history.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-zinc-50 border border-zinc-200"
+                  >
+                    <button
+                      onClick={() => handleRestoreHistory(item)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <span className="block text-sm font-semibold text-zinc-900 truncate">
+                        {item.title}
+                      </span>
+                      <span className="block text-xs text-zinc-500 truncate">{item.subtitle}</span>
+                    </button>
+                    <button
+                      onClick={() => setHistory(removeQrHistoryEntry(item.id))}
+                      aria-label={`Remove ${item.title}`}
+                      className="p-1.5 text-zinc-400 hover:text-red-600"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

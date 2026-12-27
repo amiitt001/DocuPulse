@@ -9,9 +9,10 @@ interface HeaderProps {
   subtitle?: string;
   onBack?: () => void;
   onOpenSettings: () => void;
+  onShowToast?: (msg: string) => void;
 }
 
-export function Header({ currentScreen, title, subtitle, onBack, onOpenSettings }: HeaderProps) {
+export function Header({ currentScreen, title, subtitle, onBack, onOpenSettings, onShowToast }: HeaderProps) {
   const root = ['home', 'pdf', 'qr-tools', 'files', 'tools'].includes(currentScreen);
   const { files, openCacheModal } = useSync();
   return (
@@ -34,7 +35,7 @@ export function Header({ currentScreen, title, subtitle, onBack, onOpenSettings 
           </div>
         )}
         <div className="flex shrink-0 items-center gap-1">
-          {root && <PWAInstallBanner variant="button" />}
+          {root && <PWAInstallBanner variant="button" onShowToast={onShowToast} />}
           <button onClick={openCacheModal} aria-label="Local storage"
             className="flex h-10 min-w-10 items-center justify-center gap-2 rounded-xl px-2 text-xs font-medium hover:bg-zinc-100">
             <HardDrive size={18} /><span className="hidden sm:inline">{files.length} local files</span>

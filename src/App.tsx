@@ -1,7 +1,9 @@
 import { PageEditor } from './components/viewer/PageEditor';
 import { useRoute } from './hooks/useRoute';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { openFile, shortcut, previewTools } from './navigation';
+import { importFile } from './library/media';
+import { describeError } from './library/database';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import type { ScreenType, DocItem, QRPayloadType } from './types';
 import { SyncProvider, useSync } from './context/SyncContext';
@@ -13,6 +15,7 @@ import { HomeScreen } from './components/home/HomeScreen';
 import { DocumentViewerScreen } from './components/viewer/DocumentViewerScreen';
 import { EditPdfScreen } from './components/edit/EditPdfScreen';
 import { QrGeneratorScreen } from './components/qr/QrGeneratorScreen';
+import { QrScannerScreen } from './components/qr/QrScannerScreen';
 import { CameraScannerScreen } from './components/scanner/CameraScannerScreen';
 import { FilesScreen } from './components/files/FilesScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
@@ -33,6 +36,42 @@ function AppContent() {
   const picker = currentScreen === 'pdf-open' ? 'Open PDF' : currentScreen === 'pdf-edit' ? 'Edit PDF'
     : currentScreen === 'rotate' ? 'Rotate PDF' : currentScreen === 'pdf-crop' ? 'Crop PDF' : null;
   const [toastMessage, showToast] = useState<string | null>(null);
+
+  // Handle files launched via OS "Open with" (Web File Handling API).
+  useEffect(() => {
+    const queue = (window as unknown as {
+      launchQueue?: {
+        setConsumer: (consumer: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void;
+      };
+    }).launchQueue;
+    if (!queue) return;
+
+    queue.setConsumer(async ({ files: handles }) => {
+      if (!handles?.length) return;
+      let firstOpened: DocItem | undefined;
+      let imported = 0;
+      let firstError = '';
+      for (const handle of handles) {
+        try {
+          const importedFile = await importFile(await handle.getFile());
+          firstOpened ??= importedFile;
+          imported++;
+        } catch (err) {
+          firstError ||= describeError(err);
+        }
+      }
+      if (firstOpened) {
+        go(openFile(firstOpened));
+        showToast(
+          imported === 1
+            ? `Opened ${firstOpened.filename}`
+            : `Imported ${imported} files`,
+        );
+      } else if (firstError) {
+        showToast(firstError);
+      }
+    });
+  }, [go]);
 
   if (loading) return <p role="status" className="p-8">Opening local library…</p>;
   if (failed) return (
@@ -70,6 +109,11 @@ function AppContent() {
           title: 'QR Generator',
           subtitle: 'Zero-Cloud Engine',
         };
+      case 'qr-scan':
+        return {
+          title: 'Scan QR Code',
+          subtitle: 'On-Device Decoder',
+        };
       case 'tools': return { title: 'Tools' };
       case 'files':
         return {
@@ -99,6 +143,7 @@ function AppContent() {
         subtitle={headerMeta.subtitle}
         onBack={currentScreen !== 'home' ? handleBack : undefined}
         onOpenSettings={() => navigateTo('settings')}
+        onShowToast={showToast}
       />}
 
       {/* Primary Screen Body Container */}
@@ -141,7 +186,7 @@ function AppContent() {
             <h1 className="mb-4 text-xl font-semibold">Tools</h1>
             {([
               ['scanner', 'Scan document'], ['gallery', 'Import photos to crop'],
-              ['edit-pdf', 'Edit latest PDF'], ['qr', 'Generate QR code'],
+              ['edit-pdf', 'Edit latest PDF'], ['qr', 'Generate QR code'], ['qr-scan', 'Scan QR code'],
             ] as const).map(([screen, label]) => (
               <button key={screen} onClick={() => navigateTo(screen)}
                 className="mb-3 block w-full rounded-xl border border-zinc-200 bg-white p-4 text-left font-medium hover:bg-zinc-50">
@@ -202,6 +247,14 @@ function AppContent() {
             onTypeChange={type => go({ screen: 'qr', type }, true)}
             onBack={handleBack}
             onShowToast={showToast}
+          />
+        )}
+
+        {route.screen === 'qr-scan' && (
+          <QrScannerScreen
+            onBack={handleBack}
+            onShowToast={showToast}
+            onOpenGenerator={type => go({ screen: 'qr', type })}
           />
         )}
 
