@@ -16,17 +16,21 @@ import {
   QrCode, 
   Touchpad
 } from 'lucide-react';
-import { PageCardItem } from '../../types';
-import { INITIAL_PAGES } from '../../data/mockData';
+import { createPages } from '../../documents';
+import type { DocItem, PageCardItem } from '../../types';
 
 interface EditPdfProps {
   onBack: () => void;
-  onSave: () => void;
+  file: DocItem;
+  onClosePreview: () => void;
+  onEditPage: (page: number) => void;
   onShowToast: (msg: string) => void;
 }
 
-export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowToast }) => {
-  const [pages, setPages] = useState<PageCardItem[]>(INITIAL_PAGES);
+export const EditPdfScreen: React.FC<EditPdfProps> = ({ file, onBack, onEditPage, onClosePreview, onShowToast }) => {
+  const [pages, setPages] = useState<PageCardItem[]>(() =>
+    createPages(file.pages)
+  );
 
   const selectedCount = pages.filter((p) => p.isSelected).length;
 
@@ -39,7 +43,7 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
   const handleSelectAll = () => {
     const allSelected = pages.every((p) => p.isSelected);
     setPages((prev) => prev.map((p) => ({ ...p, isSelected: !allSelected })));
-    onShowToast(!allSelected ? 'Selected all 6 pages' : 'Deselected all pages');
+    onShowToast(!allSelected ? `Selected all ${pages.length} pages` : 'Deselected all pages');
   };
 
   const handleRotateSelected = () => {
@@ -263,7 +267,7 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
   };
 
   return (
-    <div className="flex flex-col w-full max-w-md mx-auto pt-20 pb-44 px-4 select-none relative">
+    <div className="flex flex-col w-full max-w-4xl mx-auto pt-20 pb-44 px-4 select-none relative">
       {/* Top Operational Sub-bar */}
       <div className="flex items-center justify-between gap-2 py-2 mb-3">
         <div className="flex items-center gap-2 min-w-0">
@@ -274,7 +278,7 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
                 {pages.length} Pgs
               </span>
             </div>
-            <span className="text-xs text-zinc-500 truncate">Annual_Report_2024.pdf</span>
+            <span className="text-xs text-zinc-500 truncate">{file.filename}</span>
           </div>
         </div>
 
@@ -286,8 +290,8 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
             <span>{pages.every((p) => p.isSelected) ? 'Deselect All' : 'Select All'}</span>
           </button>
           <button
-            onClick={onSave}
-            aria-label="Confirm Changes"
+            onClick={onClosePreview}
+            aria-label="Close preview"
             className="w-8 h-8 rounded-full flex items-center justify-center bg-[#18181b] text-white shadow-md active:scale-90 transition-transform"
           >
             <Check className="w-4 h-4 stroke-[2.5]" />
@@ -302,8 +306,8 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
             <Lock className="w-4 h-4" />
           </div>
           <div>
-            <p className="text-xs font-bold text-zinc-900">Local Sandbox Workspace</p>
-            <p className="text-[11px] text-zinc-500">Changes saved to device cache instantly</p>
+            <p className="text-xs font-bold text-zinc-900">Page preview</p>
+            <p className="text-[11px] text-zinc-500">Bulk edits are temporary</p>
           </div>
         </div>
         <div className="flex items-center gap-1 bg-zinc-200 px-2.5 py-1 rounded-full text-zinc-900 text-xs font-bold">
@@ -312,7 +316,7 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
       </div>
 
       {/* Page Grid (2 Columns) */}
-      <div className="grid grid-cols-2 gap-3 w-full">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 w-full">
         {pages.map((page, idx) => {
           const isSelected = page.isSelected;
           return (
@@ -359,6 +363,12 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
                 {renderThumbnail(page)}
               </div>
 
+              {page.id <= file.pages && (
+                <button className="mt-2 rounded-lg bg-zinc-100 py-2 text-xs font-semibold"
+                  onClick={event => { event.stopPropagation(); onEditPage(page.id); }}>
+                  Edit original page {page.id}
+                </button>
+              )}
               {/* Footer info */}
               <div className="mt-1.5 flex items-center justify-between px-0.5 relative z-10">
                 <span
@@ -378,17 +388,17 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
       {/* Reorder affordance prompt */}
       <div className="mt-4 flex items-center justify-center gap-1.5 text-zinc-500 text-xs font-medium">
         <Touchpad className="w-4 h-4 text-zinc-600" />
-        <span>Press and drag handles to reorganize page flow</span>
+        <span>Preview only. Changes are discarded when you leave.</span>
       </div>
 
       {/* Sticky Floating Action Suite */}
-      <div className="fixed bottom-6 left-0 right-0 px-4 z-40 flex flex-col gap-2 pointer-events-none max-w-md mx-auto">
+      <div className="editor-controls fixed bottom-[max(.5rem,env(safe-area-inset-bottom))] left-0 right-0 px-2 z-40 flex flex-col gap-2 pointer-events-none max-w-md mx-auto">
         {/* Tonal Pill Quick Actions */}
         <div className="pointer-events-auto w-full bg-[#18181b] text-white rounded-full shadow-2xl backdrop-blur-md px-2 py-1.5 flex items-center justify-between gap-1 border border-zinc-800 transition-all">
           {/* Add Pages */}
           <button
             onClick={handleAddPage}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-1 rounded-full hover:bg-zinc-800 active:scale-95 transition-all text-zinc-100 text-xs font-semibold"
+            className="flex-1 flex flex-col sm:flex-row items-center justify-center gap-1 py-1.5 px-1 rounded-full hover:bg-zinc-800 active:scale-95 transition-all text-zinc-100 text-xs font-semibold"
           >
             <Plus className="w-4 h-4" />
             <span>Add</span>
@@ -399,7 +409,7 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
           {/* Rotate */}
           <button
             onClick={handleRotateSelected}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-1 rounded-full hover:bg-zinc-800 active:scale-95 transition-all text-zinc-100 text-xs font-semibold"
+            className="flex-1 flex flex-col sm:flex-row items-center justify-center gap-1 py-1.5 px-1 rounded-full hover:bg-zinc-800 active:scale-95 transition-all text-zinc-100 text-xs font-semibold"
           >
             <RotateCw className="w-4 h-4" />
             <span>Rotate</span>
@@ -410,14 +420,14 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
           {/* Delete */}
           <button
             onClick={handleDeleteSelected}
-            className={`flex-1 flex items-center justify-center gap-1 py-1.5 px-1 rounded-full active:scale-95 transition-all text-xs font-semibold ${
+            className={`flex-1 flex flex-col sm:flex-row items-center justify-center gap-1 py-1.5 px-1 rounded-full active:scale-95 transition-all text-xs font-semibold ${
               selectedCount > 0
                 ? 'text-red-400 hover:bg-red-500/20'
                 : 'text-zinc-500 opacity-50 cursor-not-allowed'
             }`}
           >
             <Trash2 className="w-4 h-4" />
-            <span>Delete ({selectedCount})</span>
+            <span>Delete</span>
           </button>
 
           <div className="w-px h-4 bg-zinc-700" />
@@ -425,21 +435,21 @@ export const EditPdfScreen: React.FC<EditPdfProps> = ({ onBack, onSave, onShowTo
           {/* Reorder */}
           <button
             onClick={handleReverseOrder}
-            className="flex-1 flex items-center justify-center gap-1 py-1.5 px-1 rounded-full hover:bg-zinc-800 active:scale-95 transition-all text-zinc-100 text-xs font-semibold"
+            className="flex-1 flex flex-col sm:flex-row items-center justify-center gap-1 py-1.5 px-1 rounded-full hover:bg-zinc-800 active:scale-95 transition-all text-zinc-100 text-xs font-semibold"
           >
             <ArrowUpDown className="w-4 h-4" />
             <span>Reorder</span>
           </button>
         </div>
 
-        {/* Primary Action: Save PDF */}
+        {/* Primary Action: Close preview */}
         <div className="pointer-events-auto w-full">
           <button
-            onClick={onSave}
+            onClick={onClosePreview}
             className="w-full h-12 rounded-xl bg-[#18181b] hover:bg-zinc-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all"
           >
             <Save className="w-4 h-4" />
-            <span>Save PDF ({pages.length} Pages)</span>
+            <span>Close preview ({pages.length} pages)</span>
           </button>
         </div>
       </div>

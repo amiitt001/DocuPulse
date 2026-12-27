@@ -9,7 +9,7 @@ interface BottomNavProps {
 
 export const BottomNav: React.FC<BottomNavProps> = ({ currentScreen, onNavigate }) => {
   // If the user is on an immersive editor like Scanner, Crop, or Edit PDF, we hide or allow easy return
-  const isHidden = currentScreen === 'scanner' || currentScreen === 'crop';
+  const isHidden = currentScreen === 'scanner' || currentScreen === 'gallery';
   if (isHidden) return null;
 
   const navItems = [
@@ -37,16 +37,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentScreen, onNavigate 
 
   // Active check (if on viewer or edit-pdf, files or tools might be relevant parent or none)
   const getIsActive = (id: ScreenType) => {
-    if (id === 'home' && currentScreen === 'home') return true;
+    if (id === 'home' && ['home', 'pdf', 'qr-tools'].includes(currentScreen)) return true;
     if (id === 'files' && (currentScreen === 'files' || currentScreen === 'viewer')) return true;
-    if (id === 'tools' && (currentScreen === 'tools' || currentScreen === 'edit-pdf' || currentScreen === 'qr-generator')) return true;
+    if (id === 'tools' && (currentScreen === 'tools' || currentScreen === 'edit-pdf' || currentScreen === 'qr')) return true;
     if (id === 'settings' && currentScreen === 'settings') return true;
     return false;
   };
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 bg-[#fafafa]/90 backdrop-blur-xl border-t border-zinc-200/80 shadow-[0_-2px_12px_rgba(0,0,0,0.03)] transition-all">
-      <div className="flex justify-around items-center h-16 px-2 max-w-md mx-auto">
+    <nav className="fixed pb-[env(safe-area-inset-bottom)] bottom-0 left-0 right-0 z-50 bg-[#fafafa]/90 backdrop-blur-xl border-t border-zinc-200/80 shadow-[0_-2px_12px_rgba(0,0,0,0.03)] transition-all">
+      <div className="flex justify-around items-center h-16 px-2 max-w-xl mx-auto">
         {navItems.map((item) => {
           const isActive = getIsActive(item.id);
           const Icon = item.icon;
@@ -69,10 +69,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({ currentScreen, onNavigate 
             </button>
           );
         })}
-      </div>
-      {/* Home Indicator Bar */}
-      <div className="w-full flex justify-center pb-2 pt-0.5">
-        <div className="w-32 h-1 bg-zinc-300 rounded-full" />
       </div>
     </nav>
   );

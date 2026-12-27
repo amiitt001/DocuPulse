@@ -1,74 +1,52 @@
+import { formatSize } from '../../library/database';
+import { Thumbnail } from '../files/Thumbnail';
 import React, { useState } from 'react';
-import { 
-  FileText, 
-  QrCode, 
-  ShieldCheck, 
-  Scan, 
-  Images, 
-  FolderOpen, 
-  ChevronRight, 
-  GitMerge, 
-  Split, 
-  Minimize2, 
-  RotateCw, 
-  ArrowUpDown, 
-  Image as ImageIcon, 
-  ArrowRight, 
-  MoreVertical, 
-  FileCheck2, 
-  PenTool, 
-  Receipt, 
-  Bolt, 
-  CheckCircle2, 
-  Globe, 
-  FileEdit, 
-  Wifi, 
-  WifiOff,
-  RefreshCw,
-  HardDriveDownload,
+import {
+  Image as ImageIcon,
+  Crop,
+  FileText,
+  QrCode,
+  Scan,
+  Images,
+  FolderOpen,
+  ChevronRight,
+  GitMerge,
+  Split,
+  Minimize2,
+  RotateCw,
+  ArrowUpDown,
+  ArrowRight,
+  MoreVertical,
+  CheckCircle2,
+  Globe,
+  FileEdit,
+  Wifi,
   Pin,
-  User, 
-  Mail, 
-  Phone, 
-  MapPin, 
-  Share2, 
-  ExternalLink, 
-  UserPlus, 
-  Lock,
+  User,
+  Mail,
+  Phone,
+  MapPin,
+  Share2,
+  ExternalLink,
+  UserPlus,
   History
 } from 'lucide-react';
 import { ScreenType, HomeMode, QRPayloadType, DocItem } from '../../types';
 import { INITIAL_QR_CODES } from '../../data/mockData';
 import { useSync } from '../../context/SyncContext';
-import { PWAInstallBanner } from '../common/PWAInstallBanner';
 
 interface HomeScreenProps {
-  onNavigate: (screen: ScreenType, payload?: any) => void;
-  onOpenFile?: (file: DocItem) => void;
+  mode: HomeMode;
+  onNavigate: (screen: ScreenType, type?: QRPayloadType) => void;
+  onOpenFile: (file: DocItem) => void;
   onShowToast: (msg: string) => void;
 }
 
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, onShowToast }) => {
-  const [mode, setMode] = useState<HomeMode>('pdf');
+export const HomeScreen: React.FC<HomeScreenProps> = ({ mode, onNavigate, onOpenFile, onShowToast }) => {
   const [recentQRs, setRecentQRs] = useState(INITIAL_QR_CODES);
   const [selectedPayloadType, setSelectedPayloadType] = useState<QRPayloadType>('url');
 
-  const {
-    files,
-    syncState,
-    syncProgress,
-    syncStepMessage,
-    lastSyncTime,
-    effectiveOnline,
-    isSimulatedOffline,
-    cachedCount,
-    totalCacheSize,
-    openCacheModal,
-    triggerSyncAll,
-    toggleSimulatedOffline,
-    togglePinFile,
-    forceCacheFile,
-  } = useSync();
+  const { files, totals, openCacheModal } = useSync();
 
   const payloadTypes: { id: QRPayloadType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'url', label: 'URL', icon: Globe },
@@ -86,184 +64,94 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
   };
 
   return (
-    <div className="flex flex-col w-full max-w-md mx-auto pt-20 pb-28 px-4 gap-6 select-none">
+    <div className="flex flex-col w-full max-w-5xl mx-auto pt-20 md:pt-24 pb-28 px-4 sm:px-6 gap-5 md:gap-7 select-none">
       {/* Signature Segmented Mode Switch */}
       <div className="w-full flex justify-center">
-        <div className="w-full h-12 p-1 bg-zinc-100 rounded-full flex items-center border border-zinc-200 relative select-none shadow-sm">
-          <button
-            onClick={() => setMode('pdf')}
-            className={`flex-1 h-full rounded-full font-semibold text-sm flex items-center justify-center gap-2 transition-all duration-200 active:scale-95 ${
-              mode === 'pdf'
-                ? 'bg-[#18181b] text-white shadow-sm'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>PDF</span>
-          </button>
-          <button
-            onClick={() => setMode('qr')}
-            className={`flex-1 h-full rounded-full font-semibold text-sm flex items-center justify-center gap-2 transition-all duration-200 active:scale-95 ${
-              mode === 'qr'
-                ? 'bg-[#18181b] text-white shadow-sm'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            <QrCode className="w-4 h-4" />
-            <span>QR Code</span>
-          </button>
+        <div className="w-full max-w-md h-12 p-1 bg-zinc-100 rounded-full flex items-center border border-zinc-200 relative select-none shadow-sm">
+          {([['home', 'All tools', '/'], ['pdf', 'PDF', '/pdf'], ['qr-tools', 'QR Code', '/qr']] as const)
+            .map(([screen, label, href]) => (
+              <a key={screen} href={href} aria-current={mode === screen ? 'page' : undefined}
+                onClick={event => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  onNavigate(screen);
+                }}
+                className={`flex h-full flex-1 items-center justify-center gap-2 rounded-full text-sm font-semibold ${mode === screen ? 'bg-zinc-900 text-white shadow-sm' : 'text-zinc-600 hover:text-zinc-900'}`}>
+                {screen === 'pdf' && <FileText size={16} />}
+                {screen === 'qr-tools' && <QrCode size={16} />}
+                {label}
+              </a>
+            ))}
         </div>
       </div>
 
-      {mode === 'pdf' ? (
+      {mode !== 'qr-tools' && (
         <>
-          {/* Hero Status & Title */}
-          <div className="flex flex-col gap-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 text-zinc-800 w-fit border border-zinc-200/90 shadow-sm">
-              <ShieldCheck className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900/10" />
-              <span className="text-[11px] font-bold uppercase tracking-wider">
-                100% On-device processing • No cloud uploads
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">PDF Tools</h1>
+              <p className="mt-1 text-sm text-zinc-500">Scan, edit and organize documents on this device.</p>
             </div>
-            <div className="flex flex-col">
-              <h1 className="text-2xl font-bold text-zinc-900 tracking-tight">PDF Tools</h1>
-              <p className="text-sm text-zinc-500 font-normal">Create, scan, edit and manage PDFs</p>
-            </div>
+            <div className="flex w-full items-center justify-between gap-4 rounded-2xl border border-zinc-200 bg-white px-4 py-3 sm:w-auto">
+            <button className="text-left" onClick={openCacheModal}>
+              <span className="block text-sm font-bold">Local library</span>
+              <span className="text-xs text-zinc-500">{files.length} files • {formatSize(totals.total)}</span>
+            </button>
+            <button onClick={() => onNavigate('files')} className="rounded-xl bg-zinc-900 px-4 py-2 text-sm font-semibold text-white">
+              Import files
+            </button>
           </div>
 
-          {/* In-App PWA Install Banner */}
-          <PWAInstallBanner variant="banner" onShowToast={onShowToast} />
-
-          {/* Offline Reliability & On-Device Cache Card */}
-          <div 
-            onClick={openCacheModal}
-            className="p-3.5 rounded-2xl border transition-all cursor-pointer bg-white border-zinc-200 shadow-sm hover:border-zinc-300 hover:shadow-md active:scale-[0.99] flex flex-col gap-2.5"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                  !effectiveOnline 
-                    ? 'bg-amber-500 text-white' 
-                    : syncState === 'syncing' 
-                    ? 'bg-blue-600 text-white' 
-                    : 'bg-emerald-600 text-white'
-                }`}>
-                  {!effectiveOnline ? (
-                    <WifiOff className="w-4 h-4" />
-                  ) : syncState === 'syncing' ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <HardDriveDownload className="w-4 h-4" />
-                  )}
-                </div>
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-zinc-900">On-Device Cache</span>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                      !effectiveOnline
-                        ? 'bg-amber-50 text-amber-900 border-amber-200'
-                        : syncState === 'syncing'
-                        ? 'bg-blue-50 text-blue-900 border-blue-200'
-                        : 'bg-emerald-50 text-emerald-900 border-emerald-200'
-                    }`}>
-                      {!effectiveOnline ? 'Offline Active' : syncState === 'syncing' ? 'Syncing...' : '100% Cached'}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-zinc-500 truncate">
-                    {syncState === 'syncing' ? syncStepMessage : `${cachedCount} of ${files.length} docs offline-ready • ${totalCacheSize}`}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                <button
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    onShowToast('Syncing on-device document cache...');
-                    await triggerSyncAll();
-                    onShowToast('Cache verified: All files offline ready');
-                  }}
-                  disabled={syncState === 'syncing'}
-                  title="Sync and verify offline cache"
-                  className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-800 text-[11px] font-bold flex items-center gap-1 transition-colors active:scale-95 disabled:opacity-50"
-                >
-                  <RefreshCw className={`w-3 h-3 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
-                  <span>Sync</span>
-                </button>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openCacheModal();
-                  }}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-800 hover:bg-zinc-100 transition-colors"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Micro sync progress bar if syncing */}
-            {syncState === 'syncing' && (
-              <div className="w-full h-1.5 bg-blue-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-blue-600 transition-all duration-300"
-                  style={{ width: `${syncProgress}%` }}
-                />
-              </div>
-            )}
           </div>
-
           {/* Primary Action Cards */}
-          <div className="flex flex-col gap-3">
+          <div className="grid gap-3 md:grid-cols-3">
             {/* Scan Document */}
-            <div
-              role="button"
+            <button
               onClick={() => onNavigate('scanner')}
-              className="group w-full p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all duration-200 flex items-center justify-between active:scale-[0.99] cursor-pointer"
+              className="group min-w-0 w-full text-left p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all duration-200 flex items-center justify-between active:scale-[0.99] cursor-pointer"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-12 h-12 rounded-xl bg-zinc-100 flex items-center justify-center text-zinc-900 shrink-0 group-hover:bg-[#18181b] group-hover:text-white transition-colors border border-zinc-200/60">
                   <Scan className="w-6 h-6 stroke-[2]" />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-base font-semibold text-zinc-900 truncate">Scan Document</span>
-                  <span className="text-xs text-zinc-500 truncate">Auto-edge detection & instant flatten</span>
+                  <span className="text-xs text-zinc-500">Use your camera</span>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-zinc-400 group-hover:text-zinc-900 transition-colors shrink-0" />
-            </div>
+            </button>
 
             {/* Images to PDF */}
-            <div
-              role="button"
-              onClick={() => onNavigate('crop')}
-              className="group w-full p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all duration-200 flex items-center justify-between active:scale-[0.99] cursor-pointer"
+            <button
+              onClick={() => onNavigate('gallery')}
+              className="group min-w-0 w-full text-left p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all duration-200 flex items-center justify-between active:scale-[0.99] cursor-pointer"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-12 h-12 rounded-xl bg-zinc-100 flex items-center justify-center text-zinc-900 shrink-0 group-hover:bg-[#18181b] group-hover:text-white transition-colors border border-zinc-200/60">
                   <Images className="w-6 h-6 stroke-[2]" />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-base font-semibold text-zinc-900 truncate">Images to PDF</span>
-                  <span className="text-xs text-zinc-500 truncate">Multiple photo compile with auto-align</span>
+                  <span className="text-xs text-zinc-500">Combine photos</span>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-zinc-400 group-hover:text-zinc-900 transition-colors shrink-0" />
-            </div>
+            </button>
 
             {/* Open PDF */}
             <div
               role="button"
-              onClick={() => onNavigate('viewer')}
-              className="group w-full p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all duration-200 flex items-center justify-between active:scale-[0.99] cursor-pointer"
+              onClick={() => onNavigate('pdf-open')}
+              className="group min-w-0 w-full p-4 bg-white rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all duration-200 flex items-center justify-between active:scale-[0.99] cursor-pointer"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-center gap-3 min-w-0">
                 <div className="w-12 h-12 rounded-xl bg-zinc-100 flex items-center justify-center text-zinc-900 shrink-0 group-hover:bg-[#18181b] group-hover:text-white transition-colors border border-zinc-200/60">
                   <FolderOpen className="w-6 h-6 stroke-[2]" />
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-base font-semibold text-zinc-900 truncate">Open PDF</span>
-                  <span className="text-xs text-zinc-500 truncate">Fast sandbox reader from local device</span>
+                  <span className="text-xs text-zinc-500">Browse local PDFs</span>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-zinc-400 group-hover:text-zinc-900 transition-colors shrink-0" />
@@ -274,14 +162,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-zinc-900">Quick Tools</h2>
-              <span className="text-[11px] text-zinc-700 font-bold px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200">
-                Engine v2.4
-              </span>
+
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-4">
+              <button onClick={() => onNavigate('pdf-crop')}
+                className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white p-3.5 text-left shadow-sm hover:border-zinc-300">
+                <span className="grid h-10 w-10 place-items-center rounded-lg bg-zinc-100"><Crop size={20} /></span>
+                <span className="flex flex-col"><strong className="text-sm font-semibold">Crop PDF</strong>
+                  <span className="text-xs text-zinc-500">Adjust a single page</span>
+                </span>
+              </button>
+              <button onClick={() => onNavigate('pdf-edit')}
+                className="flex flex-col gap-2 rounded-xl border border-zinc-200 bg-white p-3.5 text-left shadow-sm hover:border-zinc-300">
+                <span className="grid h-10 w-10 place-items-center rounded-lg bg-zinc-100"><FileEdit size={20} /></span>
+                <span className="flex flex-col"><strong className="text-sm font-semibold">Edit PDF</strong>
+                  <span className="text-xs text-zinc-500">Select a page to edit</span>
+                </span>
+              </button>
               {/* Merge */}
               <button
-                onClick={() => onShowToast('Merge PDF: Select files to combine')}
+                onClick={() => onNavigate('merge')}
                 className="flex flex-col p-3.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98] text-left gap-2"
               >
                 <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900">
@@ -289,13 +189,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-semibold text-zinc-900 truncate">Merge PDF</span>
-                  <span className="text-xs text-zinc-500 truncate">Combine sheets</span>
+                  <span className="text-xs text-zinc-500 truncate">Coming soon</span>
                 </div>
               </button>
 
               {/* Split */}
               <button
-                onClick={() => onShowToast('Split PDF: Range extractor ready')}
+                onClick={() => onNavigate('split')}
                 className="flex flex-col p-3.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98] text-left gap-2"
               >
                 <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900">
@@ -303,13 +203,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-semibold text-zinc-900 truncate">Split PDF</span>
-                  <span className="text-xs text-zinc-500 truncate">Extract range</span>
+                  <span className="text-xs text-zinc-500 truncate">Coming soon</span>
                 </div>
               </button>
 
               {/* Compress */}
               <button
-                onClick={() => onShowToast('Compress PDF: Optimized ~40% space')}
+                onClick={() => onNavigate('compress')}
                 className="flex flex-col p-3.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98] text-left gap-2"
               >
                 <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900">
@@ -317,13 +217,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-semibold text-zinc-900 truncate">Compress PDF</span>
-                  <span className="text-xs text-zinc-500 truncate">Shrink bytes</span>
+                  <span className="text-xs text-zinc-500 truncate">Coming soon</span>
                 </div>
               </button>
 
               {/* Rotate */}
               <button
-                onClick={() => onShowToast('Rotate PDF: 90° clockwise applied')}
+                onClick={() => onNavigate('rotate')}
                 className="flex flex-col p-3.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98] text-left gap-2"
               >
                 <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900">
@@ -337,7 +237,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
 
               {/* Reorder */}
               <button
-                onClick={() => onNavigate('edit-pdf')}
+                onClick={() => onNavigate('pdf-edit')}
                 className="flex flex-col p-3.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98] text-left gap-2"
               >
                 <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900">
@@ -345,13 +245,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-semibold text-zinc-900 truncate">Reorder Pages</span>
-                  <span className="text-xs text-zinc-500 truncate">Drag sequence</span>
+                  <span className="text-xs text-zinc-500 truncate">Preview only</span>
                 </div>
               </button>
 
               {/* PDF to Images */}
               <button
-                onClick={() => onShowToast('PDF to Images: High-res export ready')}
+                onClick={() => onNavigate('pdf-images')}
                 className="flex flex-col p-3.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 transition-all active:scale-[0.98] text-left gap-2"
               >
                 <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900">
@@ -359,7 +259,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-sm font-semibold text-zinc-900 truncate">PDF → Images</span>
-                  <span className="text-xs text-zinc-500 truncate">Export JPG/PNG</span>
+                  <span className="text-xs text-zinc-500 truncate">Coming soon</span>
                 </div>
               </button>
             </div>
@@ -379,32 +279,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
             </div>
 
             <div className="flex flex-col gap-2.5">
+              {!files.length && <p className="text-sm text-zinc-500">Imported documents will appear here.</p>}
               {files.slice(0, 3).map((file) => {
-                const isCached = file.cache?.status === 'cached';
-                const isPinned = !!file.cache?.isPinned;
-
+                const isPinned = file.pinned;
                 return (
                   <div
                     key={file.id}
-                    onClick={() => {
-                      if (onOpenFile) {
-                        onOpenFile(file);
-                      } else {
-                        onNavigate('viewer');
-                      }
-                    }}
+                    onClick={() => onOpenFile(file)}
                     className="p-3 bg-white border border-zinc-200 rounded-xl shadow-sm hover:shadow-md hover:border-zinc-300 flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-12 h-14 rounded-lg bg-zinc-100 flex flex-col items-center justify-center shrink-0 text-zinc-900 border border-zinc-200/80 relative">
-                        {file.type === 'qr' ? (
-                          <QrCode className="w-6 h-6 stroke-[2]" />
-                        ) : (
-                          <FileText className="w-6 h-6 stroke-[2]" />
-                        )}
-                        <span className="text-[10px] text-zinc-900 font-bold tracking-tight">
-                          {file.type.toUpperCase()}
-                        </span>
+                        <Thumbnail blob={file.thumbnail} />
                         {isPinned && (
                           <div 
                             title="Pinned in local offline cache"
@@ -415,7 +301,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                         )}
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="text-sm font-semibold text-zinc-900 truncate">
+                        <span title={file.filename} className="text-sm font-semibold text-zinc-900 truncate">
                           {file.filename}
                         </span>
                         <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-normal">
@@ -435,14 +321,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                             className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200/80 transition-colors"
                           >
                             <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
-                            <span>Cached (Offline Ready)</span>
+                            <span>Saved locally</span>
                           </button>
-                          {file.isLocked && (
-                            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-zinc-600 bg-zinc-100 px-1.5 py-0.5 rounded border border-zinc-200">
-                              <Lock className="w-2.5 h-2.5" />
-                              <span>Encrypted</span>
-                            </span>
-                          )}
                         </div>
                       </div>
                     </div>
@@ -461,35 +341,29 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
             </div>
           </div>
         </>
-      ) : (
+      )}
+      {mode !== 'pdf' && (
         <>
           {/* QR Tools Screen Content */}
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div>
                 <h1 className="text-2xl font-bold text-zinc-900 tracking-tight">QR Tools</h1>
-                <p className="text-sm text-zinc-500">Create and scan QR codes instantly</p>
+                <p className="text-sm text-zinc-500">Explore QR formats and sample codes</p>
               </div>
               <div className="w-12 h-12 rounded-2xl bg-zinc-100 border border-zinc-200 flex items-center justify-center text-zinc-900 shadow-sm">
                 <QrCode className="w-7 h-7 stroke-[2]" />
               </div>
             </div>
 
-            {/* Privacy & Local Reassurance Badge */}
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 text-zinc-700 border border-zinc-200 self-start mt-1">
-              <Bolt className="w-4 h-4 text-zinc-900 fill-zinc-900" />
-              <span className="text-xs font-semibold tracking-normal">
-                Instant offline generation • Private & local
-              </span>
-            </div>
           </section>
 
           {/* Primary Dual Action Cards */}
-          <section className="grid grid-cols-1 gap-3">
+          <section className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {/* Card 1: Create QR Code */}
             <div
               role="button"
-              onClick={() => onNavigate('qr-generator')}
+              onClick={() => onNavigate('qr', selectedPayloadType)}
               className="relative overflow-hidden rounded-2xl bg-white border border-zinc-200 p-4 shadow-sm flex flex-col justify-between gap-4 transition-all hover:border-zinc-400 active:scale-[0.99] cursor-pointer"
             >
               <div className="flex items-start justify-between">
@@ -506,13 +380,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
               </div>
               <div className="flex items-center gap-2 pt-1 flex-wrap">
                 <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-xs border border-zinc-200 font-medium">
-                  Vector SVG
+                  Preview
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-xs border border-zinc-200 font-medium">
-                  High Error Correction
+                  Sample data
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-zinc-700 text-xs border border-zinc-200 font-medium">
-                  Zero Tracking
+                  Local
                 </span>
               </div>
             </div>
@@ -520,7 +394,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
             {/* Card 2: Scan QR Code */}
             <div
               role="button"
-              onClick={() => onNavigate('scanner')}
+              onClick={() => onNavigate('qr-scan')}
               className="relative overflow-hidden rounded-2xl bg-white border border-zinc-200 p-4 shadow-sm flex flex-col justify-between gap-4 transition-all hover:border-zinc-400 active:scale-[0.99] cursor-pointer"
             >
               <div className="flex items-start justify-between">
@@ -535,13 +409,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 </div>
                 <ChevronRight className="w-5 h-5 text-zinc-400" />
               </div>
-              <div className="flex items-center justify-between text-zinc-600 text-xs">
-                <div className="flex items-center gap-1.5 text-zinc-900 font-semibold">
-                  <CheckCircle2 className="w-4 h-4 text-zinc-800" />
-                  <span>Zero cloud latency</span>
-                </div>
-                <span className="text-zinc-500">Continuous auto-detect</span>
-              </div>
+              <span className="text-xs text-zinc-500">Coming soon</span>
             </div>
           </section>
 
@@ -552,7 +420,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                 Quick Payload Type
               </span>
               <button
-                onClick={() => onNavigate('qr-generator')}
+                onClick={() => onNavigate('qr', selectedPayloadType)}
                 className="text-xs text-zinc-900 font-semibold underline underline-offset-2 hover:opacity-80"
               >
                 All Templates
@@ -560,7 +428,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
             </div>
 
             {/* Horizontal Scrolling Pills */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-4 px-4 no-scrollbar select-none">
+            <div className="flex flex-wrap items-center gap-2">
               {payloadTypes.map((item) => {
                 const isSelected = selectedPayloadType === item.id;
                 const Icon = item.icon;
@@ -568,8 +436,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
                   <button
                     key={item.id}
                     onClick={() => {
+                      if (item.id === 'location') return onNavigate('qr-location');
                       setSelectedPayloadType(item.id);
-                      onNavigate('qr-generator', { type: item.id });
+                      onNavigate('qr', item.id);
                     }}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold shrink-0 transition-all active:scale-95 ${
                       isSelected
@@ -676,16 +545,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigate, onOpenFile, 
             )}
           </section>
 
-          {/* Offline Hardware Guarantee Notice Banner */}
-          <footer className="mt-2 rounded-2xl bg-zinc-100 border border-zinc-200 p-4 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-white text-zinc-900 flex items-center justify-center shrink-0 border border-zinc-200 shadow-sm">
-              <Lock className="w-5 h-5 stroke-[2]" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-bold text-zinc-900">Zero Data Leaves This Phone</span>
-              <span className="text-xs text-zinc-500">Built-in ZXing decoder running in local WASM runtime.</span>
-            </div>
-          </footer>
         </>
       )}
     </div>

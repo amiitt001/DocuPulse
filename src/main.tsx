@@ -6,7 +6,10 @@ import { registerSW } from 'virtual:pwa-register';
 
 // Register service worker for offline capabilities and PWA installation
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({ immediate: true });
+  registerSW({
+    immediate: true,
+    onRegisterError: error => console.warn("Offline mode unavailable", error),
+  });
 }
 
 createRoot(document.getElementById('root')!).render(

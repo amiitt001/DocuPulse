@@ -24,16 +24,17 @@ import { QRPayloadType, QRErrorCorrection, QRModuleStyle } from '../../types';
 
 interface QrGeneratorProps {
   initialType?: QRPayloadType;
+  onTypeChange: (type: QRPayloadType) => void;
   onBack: () => void;
   onShowToast: (msg: string) => void;
 }
 
 export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
-  initialType = 'url',
+  initialType: payloadType = 'url',
+  onTypeChange,
   onBack,
   onShowToast,
 }) => {
-  const [payloadType, setPayloadType] = useState<QRPayloadType>(initialType);
   const [urlInput, setUrlInput] = useState<string>('https://docupulse.app/download');
   const [textInput, setTextInput] = useState<string>('DocuPulse local secure document token');
   const [wifiSsid, setWifiSsid] = useState<string>('Office-Guest');
@@ -195,7 +196,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
   };
 
   return (
-    <div className="flex flex-col w-full max-w-md mx-auto pt-20 pb-32 px-4 select-none relative">
+    <div className="flex flex-col w-full max-w-2xl mx-auto pt-20 pb-32 px-4 select-none relative">
       {/* Sub-Header / Privacy Callout & History Action */}
       <div className="flex items-center justify-between py-2 mb-3">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-zinc-100 border border-zinc-200">
@@ -213,7 +214,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
       </div>
 
       {/* Content Type Horizontal Pill Strip */}
-      <section className="mb-4 -mx-4 px-4 overflow-x-auto no-scrollbar flex items-center gap-2 py-1">
+      <section className="mb-4 flex flex-wrap items-center gap-2 py-1">
         {[
           { id: 'url' as QRPayloadType, label: 'URL', icon: Globe },
           { id: 'text' as QRPayloadType, label: 'Text', icon: FileEdit },
@@ -228,7 +229,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
             <button
               key={item.id}
               onClick={() => {
-                setPayloadType(item.id);
+                onTypeChange(item.id);
                 onShowToast(`Switched to ${item.label} payload`);
               }}
               className={`shrink-0 h-9 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 ${
@@ -364,7 +365,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
         </div>
 
         {/* Scannable Matrix Canvas Frame */}
-        <div className="relative w-64 h-64 rounded-2xl bg-white p-3 border border-zinc-200 shadow-sm flex items-center justify-center">
+        <div className="relative w-full max-w-64 aspect-square rounded-2xl bg-white p-3 border border-zinc-200 shadow-sm flex items-center justify-center">
           {/* Vector QR Graphic */}
           <svg className="w-full h-full text-[#18181b]" viewBox="0 0 200 200" fill="currentColor">
             {/* Corner Finder Patterns (Top-Left) */}
@@ -543,7 +544,7 @@ export const QrGeneratorScreen: React.FC<QrGeneratorProps> = ({
       </div>
 
       {/* Sticky Bottom Action Buttons */}
-      <div className="fixed bottom-0 left-0 right-0 p-3 bg-white/95 backdrop-blur-xl border-t border-zinc-200 z-40 max-w-md mx-auto">
+      <div className="fixed bottom-0 left-0 right-0 p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] bg-white/95 backdrop-blur-xl border-t border-zinc-200 z-40 max-w-2xl mx-auto">
         <div className="grid grid-cols-2 gap-3">
           <button
             onClick={handleShare}

@@ -1,328 +1,246 @@
-import React, { useState } from 'react';
-import { 
-  Zap, 
-  ZapOff, 
-  Grid, 
-  Sparkles, 
-  FileText, 
-  Compass, 
-  Cpu, 
-  Scan, 
-  Images, 
-  Check 
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft, Camera, Check, ChevronLeft, ChevronRight, Crop, Grid3X3, Images,
+  Plus, RefreshCw, SwitchCamera, Trash2, Zap, ZapOff,
 } from 'lucide-react';
-import { 
-  SCANNER_CAMERA_SAMPLE_URL, 
-  GALLERY_THUMB_URL, 
-  BATCH_REVIEW_THUMB_URL 
-} from '../../data/mockData';
+import { PerspectiveCropScreen, type ScanPage } from '../crop/PerspectiveCropScreen';
+import { Thumbnail } from '../files/Thumbnail';
+import { useCamera } from './useCamera';
+import { capture, galleryPage } from './camera';
+import { scanFile, updatePages } from '../../library/scans';
+import { describeError } from '../../library/database';
+import { importFile } from '../../library/media';
 
 interface CameraScannerProps {
+  galleryOnly: boolean;
   onBack: () => void;
-  onReview: () => void;
-  onShowToast: (msg: string) => void;
+  onSaved: (filename: string) => void;
 }
 
-export const CameraScannerScreen: React.FC<CameraScannerProps> = ({
-  onBack,
-  onReview,
-  onShowToast,
-}) => {
-  const [scanMode, setScanMode] = useState<'single' | 'batch'>('batch');
-  const [batchCount, setBatchCount] = useState<number>(1);
-  const [flashMode, setFlashMode] = useState<'auto' | 'on' | 'off'>('auto');
-  const [isGridVisible, setIsGridVisible] = useState<boolean>(true);
-  const [autoCropEnabled, setAutoCropEnabled] = useState<boolean>(true);
-  const [showFlashFx, setShowFlashFx] = useState<boolean>(false);
+const control = 'inline-flex items-center justify-center gap-1.5 rounded-xl bg-zinc-100 px-3 py-2.5 text-sm font-semibold active:scale-95 disabled:opacity-40';
 
-  const cycleFlash = () => {
-    const states: ('auto' | 'on' | 'off')[] = ['auto', 'on', 'off'];
-    const next = states[(states.indexOf(flashMode) + 1) % states.length];
-    setFlashMode(next);
-    onShowToast(`Flash mode: ${next.toUpperCase()}`);
-  };
+export function CameraScannerScreen({ galleryOnly, onBack, onSaved }: CameraScannerProps) {
+  const [pages, setPages] = useState<ScanPage[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [index, setIndex] = useState(0);
+  const [review, setReview] = useState(false);
+  const [replacement, setReplacement] = useState<number | null>(null);
+  const [batch, setBatch] = useState(true);
+  const [grid, setGrid] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [name, setName] = useState(() => 'Scan ' + new Date().toISOString().slice(0, 19).replace('T', ' ').replaceAll(':', '-'));
+  const gallery = useRef<HTMLInputElement>(null);
+  const camera = useCamera(!review && !galleryOnly);
 
-  const handleCapture = () => {
-    // Optical flash animation
-    setShowFlashFx(true);
-    setTimeout(() => {
-      setShowFlashFx(false);
-      setBatchCount((prev) => prev + 1);
-      onShowToast(`Captured page ${batchCount + 1}`);
-    }, 150);
-  };
+  useEffect(() => {
+    if (!pages.length) return;
+    const preventLoss = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', preventLoss);
+    return () => window.removeEventListener('beforeunload', preventLoss);
+  }, [pages.length]);
+
+  function back() {
+    setError('');
+    if (replacement !== null) {
+      setReplacement(null);
+      setReview(true);
+    } else if (review) {
+      setBatch(true);
+      setReview(false);
+    } else if (!pages.length || window.confirm('Discard all unsaved pages?')) {
+      onBack();
+    }
+  }
+
+  async function add(files?: File[]) {
+    if (busy || (files && !files.length)) return;
+    setBusy(files ? 'Reading photos…' : 'Capturing…');
+    setError('');
+    try {
+      const additions: Blob[] = [];
+      if (files) {
+        for (const file of files) additions.push(await galleryPage(file));
+      } else {
+        additions.push(await capture(camera.video.current!));
+      }
+      const next = updatePages(pages, additions.map(original => ({ original, output: original })), replacement);
+      setPages(next);
+      setIndex(replacement ?? next.length - 1);
+      setReview(!batch || replacement !== null || !!files);
+      setReplacement(null);
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  function remove() {
+    if (!window.confirm(`Remove page ${index + 1} from this scan?`)) return;
+    const next = pages.filter((_, i) => i !== index);
+    setPages(next);
+    setIndex(Math.max(0, Math.min(index, next.length - 1)));
+    if (!next.length) setReview(false);
+    setError('');
+  }
+
+  async function save(format: 'pdf' | 'jpg') {
+    setBusy('Saving to Files…');
+    setError('');
+    try {
+      const file = await importFile(await scanFile(pages.map(page => page.output), name, format));
+      onSaved(file.filename);
+    } catch (err) {
+      setError(describeError(err));
+      setBusy('');
+    }
+  }
+
+  if (editing) return (
+    <PerspectiveCropScreen page={pages[index]} number={index + 1}
+      onCancel={() => setEditing(false)}
+      onApply={page => {
+        setPages(updatePages(pages, [page], index));
+        setEditing(false);
+        setError('');
+      }}
+    />
+  );
 
   return (
-    <div className="flex flex-col w-full max-w-md mx-auto pt-20 pb-16 px-4 select-none relative">
-      {/* Flash overlay fx */}
-      {showFlashFx && (
-        <div className="fixed inset-0 bg-white opacity-80 pointer-events-none z-50 transition-opacity duration-150" />
-      )}
-
-      {/* Local Processing & Offline Guarantee Banner */}
-      <div className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-100/90 border border-zinc-200/80 shadow-sm mb-3">
-        <div className="flex items-center gap-2">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-zinc-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-zinc-800" />
-          </span>
-          <div className="flex flex-col">
-            <span className="text-xs font-bold text-zinc-900 tracking-wide">
-              Processing on device
-            </span>
-            <span className="text-[11px] text-zinc-500">
-              Zero cloud sync • Neural edge engine
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-1 bg-zinc-200/80 px-2 py-0.5 rounded-full text-zinc-800 text-[11px] font-bold">
-          <span>100% Offline</span>
-        </div>
+    <section data-camera={!galleryOnly && !review} className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="flex items-center justify-between gap-2">
+        <button aria-label="Back" className={control} disabled={!!busy} onClick={back}><ArrowLeft size={19} /></button>
+        <h1 className="text-base font-bold">
+          {review ? 'Review scan' : replacement !== null ? `Retake page ${replacement + 1}` : galleryOnly ? 'Images to PDF' : 'Scan document'}
+        </h1>
+        <span className="text-xs font-semibold text-zinc-600">{pages.length} {pages.length === 1 ? 'page' : 'pages'}</span>
       </div>
-
-      {/* Camera Sub-Header / Tool Controls */}
-      <div className="w-full flex items-center justify-between mb-3">
-        {/* Mode / Batch Count Toggle Pill */}
-        <div className="inline-flex p-0.5 rounded-full bg-zinc-100 border border-zinc-200 shadow-inner">
-          <button
-            onClick={() => {
-              setScanMode('single');
-              onShowToast('Single document mode');
-            }}
-            className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
-              scanMode === 'single'
-                ? 'bg-[#18181b] text-white shadow-sm'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            Single
-          </button>
-          <button
-            onClick={() => {
-              setScanMode('batch');
-              onShowToast('Batch document mode');
-            }}
-            className={`px-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1 ${
-              scanMode === 'batch'
-                ? 'bg-[#18181b] text-white shadow-sm'
-                : 'text-zinc-600 hover:text-zinc-900'
-            }`}
-          >
-            <span>Batch</span>
-            <span className="bg-zinc-800 px-1.5 py-0.2 rounded-full text-[10px] text-zinc-200">
-              Pg {batchCount}
-            </span>
-          </button>
-        </div>
-
-        {/* Quick Utility Switches */}
-        <div className="flex items-center gap-2">
-          {/* Flash Button */}
-          <button
-            onClick={cycleFlash}
-            className="h-8 px-3 rounded-full bg-zinc-100 border border-zinc-200 flex items-center gap-1.5 text-zinc-800 text-xs font-semibold active:scale-95 transition-transform"
-          >
-            {flashMode === 'off' ? (
-              <ZapOff className="w-3.5 h-3.5 text-zinc-400" />
-            ) : (
-              <Zap className="w-3.5 h-3.5 text-zinc-900 fill-zinc-900" />
+      {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm break-words text-red-900">{error}</p>}
+      {busy && <p role="status" className="text-center text-sm">{busy}</p>}
+      {review ? (
+        <>
+          <div className="h-[43dvh] rounded-2xl bg-zinc-100 p-2">
+            <Thumbnail blob={pages[index].output} />
+          </div>
+          <div className="flex items-center justify-center gap-4 text-sm font-semibold">
+            <button aria-label="Previous page" className={control} disabled={!!busy || !index} onClick={() => setIndex(index - 1)}>
+              <ChevronLeft size={18} />
+            </button>
+            <span aria-live="polite">Page {index + 1} of {pages.length}</span>
+            <button aria-label="Next page" className={control} disabled={!!busy || index === pages.length - 1} onClick={() => setIndex(index + 1)}>
+              <ChevronRight size={18} />
+            </button>
+          </div>
+          <fieldset disabled={!!busy} className="flex flex-wrap justify-center gap-2">
+            <button className={control} onClick={() => setEditing(true)}><Crop size={15} />Crop & enhance</button>
+            <button className={control} onClick={() => { setReplacement(index); setReview(false); setError(''); }}>
+              <RefreshCw size={15} />{galleryOnly ? 'Replace' : 'Retake'}
+            </button>
+            <button className={control} onClick={remove}><Trash2 size={15} />Remove</button>
+            <button className={control} onClick={back}><Plus size={15} />Add page</button>
+          </fieldset>
+          <label className="text-xs font-semibold text-zinc-600">
+            Scan name
+            <input className="mt-1 w-full rounded-xl border border-zinc-200 px-3 py-2.5 text-base text-zinc-900"
+              value={name} disabled={!!busy} onChange={event => setName(event.target.value)} />
+          </label>
+          <div className="flex gap-2">
+            {pages.length === 1 && (
+              <button className={control} disabled={!!busy} onClick={() => save('jpg')}>Save JPEG</button>
             )}
-            <span className="uppercase text-[11px] text-zinc-700">{flashMode}</span>
-          </button>
-
-          {/* Grid Button */}
-          <button
-            onClick={() => {
-              setIsGridVisible(!isGridVisible);
-              onShowToast(!isGridVisible ? 'Grid overlay enabled' : 'Grid overlay off');
-            }}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all active:scale-95 ${
-              isGridVisible
-                ? 'bg-zinc-200 border-zinc-300 text-zinc-900'
-                : 'bg-zinc-100 border-zinc-200 text-zinc-400'
-            }`}
-          >
-            <Grid className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Main Viewfinder Simulation Frame */}
-      <div className="relative w-full aspect-[3/4] rounded-3xl overflow-hidden bg-zinc-950 shadow-2xl flex items-center justify-center border border-zinc-900">
-        {/* Background Camera Mockup Stream */}
-        <img
-          src={SCANNER_CAMERA_SAMPLE_URL}
-          alt="Document Camera Stream"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover select-none pointer-events-none"
-        />
-
-        {/* Optical Tint */}
-        <div className="absolute inset-0 bg-black/35 backdrop-blur-[0.5px]" />
-
-        {/* Composition Alignment Grid (Toggleable) */}
-        {isGridVisible && (
-          <div className="absolute inset-0 pointer-events-none grid grid-cols-3 grid-rows-3 opacity-25">
-            <div className="border-r border-b border-white/50" />
-            <div className="border-r border-b border-white/50" />
-            <div className="border-b border-white/50" />
-            <div className="border-r border-b border-white/50" />
-            <div className="border-r border-b border-white/50" />
-            <div className="border-b border-white/50" />
-            <div className="border-r border-b border-white/50" />
-            <div className="border-r border-b border-white/50" />
-            <div />
+            <button className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-900 p-3 text-sm font-semibold text-white disabled:opacity-50"
+              disabled={!!busy} onClick={() => save('pdf')}><Check size={17} />Save PDF</button>
           </div>
-        )}
-
-        {/* Laser Scanning Beam Animation */}
-        <div className="absolute inset-x-6 h-0.5 bg-gradient-to-r from-transparent via-white/90 to-transparent opacity-80 blur-[1px] animate-[pulse_2s_infinite] pointer-events-none" />
-
-        {/* Active Perspective Quadrilateral SVG Layer */}
-        <svg
-          className="absolute inset-0 w-full h-full pointer-events-none"
-          viewBox="0 0 360 480"
-          preserveAspectRatio="none"
-        >
-          {/* Detected Quad Path */}
-          <polygon
-            points="42,76 318,62 334,402 30,388"
-            fill="rgba(255, 255, 255, 0.08)"
-            stroke="#ffffff"
-            strokeWidth="2"
-          />
-          {/* Midpoint Tick Lines */}
-          <line x1="180" y1="69" x2="180" y2="79" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="182" y1="395" x2="182" y2="405" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="36" y1="232" x2="46" y2="232" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
-          <line x1="321" y1="232" x2="331" y2="232" stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-
-        {/* Corner Pinch Anchors */}
-        <div className="absolute top-[14%] left-[10%] w-7 h-7 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none">
-          <div className="w-5 h-5 rounded-full bg-white shadow-lg flex items-center justify-center ring-2 ring-zinc-900">
-            <div className="w-2.5 h-2.5 rounded-full bg-zinc-900" />
-          </div>
-        </div>
-        <div className="absolute top-[11.5%] right-[10%] w-7 h-7 translate-x-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none">
-          <div className="w-5 h-5 rounded-full bg-white shadow-lg flex items-center justify-center ring-2 ring-zinc-900">
-            <div className="w-2.5 h-2.5 rounded-full bg-zinc-900" />
-          </div>
-        </div>
-        <div className="absolute bottom-[17.5%] right-[6%] w-7 h-7 translate-x-1/2 translate-y-1/2 flex items-center justify-center pointer-events-none">
-          <div className="w-5 h-5 rounded-full bg-white shadow-lg flex items-center justify-center ring-2 ring-zinc-900">
-            <div className="w-2.5 h-2.5 rounded-full bg-zinc-900" />
-          </div>
-        </div>
-        <div className="absolute bottom-[20.5%] left-[7.5%] w-7 h-7 -translate-x-1/2 translate-y-1/2 flex items-center justify-center pointer-events-none">
-          <div className="w-5 h-5 rounded-full bg-white shadow-lg flex items-center justify-center ring-2 ring-zinc-900">
-            <div className="w-2.5 h-2.5 rounded-full bg-zinc-900" />
-          </div>
-        </div>
-
-        {/* Top Guidance Pill */}
-        <div className="absolute top-4 inset-x-0 flex justify-center pointer-events-none">
-          <div className="px-4 py-1.5 rounded-full bg-zinc-900/90 border border-zinc-700/60 backdrop-blur-md shadow-lg flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-            <span className="text-xs text-white font-semibold tracking-tight">
-              Document detected • Hold steady
-            </span>
-          </div>
-        </div>
-
-        {/* Bottom Viewfinder Controls Overlays */}
-        <div className="absolute bottom-4 inset-x-4 flex items-center justify-between pointer-events-auto">
-          <button
-            onClick={() => {
-              setAutoCropEnabled(!autoCropEnabled);
-              onShowToast(!autoCropEnabled ? 'Auto Crop: ON' : 'Auto Crop: OFF');
-            }}
-            className="h-8 px-3 rounded-full bg-zinc-900/85 border border-zinc-700/60 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-zinc-300" />
-            <span>Auto Crop: {autoCropEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-
-          <div className="h-8 px-3 rounded-full bg-zinc-900/85 border border-zinc-700/60 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-1.5 shadow-md">
-            <FileText className="w-3.5 h-3.5 text-zinc-300" />
-            <span>A4 Format (300 DPI)</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Real-time Leveler & Telemetry Strip */}
-      <div className="w-full flex items-center justify-between mt-3 px-2">
-        <div className="flex items-center gap-1.5">
-          <Compass className="w-4 h-4 text-zinc-700" />
-          <span className="text-xs text-zinc-500">
-            Orientation: <strong className="text-zinc-900 font-bold">Flat (0.3° tilt)</strong>
-          </span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Cpu className="w-4 h-4 text-zinc-700" />
-          <span className="text-xs text-zinc-500">
-            Latency: <strong className="text-zinc-900 font-bold">14ms</strong>
-          </span>
-        </div>
-      </div>
-
-      {/* Bottom Interactive Camera Controls Palette */}
-      <div className="w-full mt-4 pt-2 flex items-center justify-between px-2">
-        {/* Gallery Import Action Button */}
-        <div className="flex flex-col items-center gap-1">
-          <button
-            onClick={() => {
-              onShowToast('Importing document from device photos...');
-              setTimeout(onReview, 400);
-            }}
-            className="relative w-12 h-12 rounded-2xl overflow-hidden bg-zinc-100 border border-zinc-200 shadow-sm active:scale-90 transition-transform p-0.5 group flex items-center justify-center"
-          >
-            <img
-              src={GALLERY_THUMB_URL}
-              alt="Device Gallery"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover rounded-xl"
-            />
-          </button>
-          <span className="text-xs text-zinc-600 font-semibold">Gallery</span>
-        </div>
-
-        {/* Circular Dual-Ring Shutter Button */}
-        <div className="flex flex-col items-center">
-          <button
-            onClick={handleCapture}
-            className="relative w-20 h-20 rounded-full flex items-center justify-center focus:outline-none active:scale-95 transition-transform"
-          >
-            <span className="absolute inset-0 rounded-full bg-zinc-300 ring-2 ring-zinc-400/40" />
-            <span className="relative w-[74px] h-[74px] rounded-full bg-white flex items-center justify-center shadow-lg border border-zinc-200">
-              <span className="w-[60px] h-[60px] rounded-full bg-[#18181b] flex items-center justify-center shadow-inner transition-colors duration-150">
-                <Scan className="w-7 h-7 text-white stroke-[2]" />
-              </span>
-            </span>
-          </button>
-        </div>
-
-        {/* Batch Review Action Button */}
-        <div className="flex flex-col items-center gap-1">
-          <button
-            onClick={onReview}
-            className="relative w-12 h-12 rounded-2xl bg-zinc-100 border border-zinc-200 shadow-sm active:scale-90 transition-transform flex items-center justify-center"
-          >
-            <div className="w-8 h-8 rounded-lg bg-white shadow-sm overflow-hidden relative border border-zinc-200 flex items-center justify-center">
-              <img
-                src={BATCH_REVIEW_THUMB_URL}
-                alt="Captured Review"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover opacity-90"
-              />
+          <p className="text-center text-xs text-zinc-500">Pages stay unsaved until you save to Files.</p>
+        </>
+      ) : (
+        <>
+          <input ref={gallery} type="file" hidden multiple={batch && replacement === null}
+              accept="image/jpeg,image/png,image/webp" onChange={event => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                void add(files);
+              }} />
+          {galleryOnly ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-zinc-300 px-4 text-center">
+              <Images size={36} />
+              <p className="text-sm">{replacement !== null ? 'Choose one replacement image.' : 'Choose JPEG, PNG or WebP images in page order.'}</p>
+              <button className={control} disabled={!!busy} onClick={() => gallery.current?.click()}>Choose photos</button>
+              {!!pages.length && <button className={control} disabled={!!busy} onClick={() => {
+                setReplacement(null);
+                setReview(true);
+              }}>Review</button>}
             </div>
-            <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-[#18181b] text-white text-[11px] font-bold flex items-center justify-center shadow-md ring-2 ring-white">
-              {batchCount}
-            </span>
-          </button>
-          <span className="text-xs text-zinc-600 font-semibold">Review</span>
-        </div>
-      </div>
-    </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {!pages.length ? (
+                  <div className="flex rounded-full bg-zinc-100 p-1">
+                    {['Single', 'Batch'].map(mode => (
+                      <button key={mode} disabled={!!busy} aria-pressed={batch === (mode === 'Batch')}
+                        className="rounded-full px-3 py-1.5 text-xs font-bold aria-pressed:bg-zinc-900 aria-pressed:text-white"
+                        onClick={() => setBatch(mode === 'Batch')}>{mode}</button>
+                    ))}
+                  </div>
+                ) : <span className="text-xs font-semibold">{replacement !== null ? 'Replace one page' : 'Batch scan'}</span>}
+                <div className="flex gap-1.5">
+                  {camera.hasTorch && (
+                    <button aria-label="Torch" aria-pressed={camera.torch} className={control}
+                      disabled={!!busy} onClick={camera.toggleTorch}>
+                      {camera.torch ? <Zap size={18} /> : <ZapOff size={18} />}
+                    </button>
+                  )}
+                  <button aria-label="Alignment grid" aria-pressed={grid} className={control + ' aria-pressed:bg-zinc-300'} onClick={() => setGrid(!grid)}>
+                    <Grid3X3 size={18} />
+                  </button>
+                  <button aria-label="Switch camera" className={control} disabled={!camera.canSwitch || !!busy} onClick={camera.switchCamera}>
+                    <SwitchCamera size={18} />
+                  </button>
+                </div>
+              </div>
+              <div className="viewfinder relative flex min-h-52 flex-1 items-center justify-center overflow-hidden rounded-3xl bg-zinc-950">
+                <video ref={camera.video} autoPlay muted playsInline aria-label="Camera preview"
+                  className="absolute inset-0 h-full w-full object-contain" />
+                {grid && camera.ready && (
+                  <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+                    {Array.from({ length: 9 }, (_, i) => <div key={i} className="border border-white/25" />)}
+                  </div>
+                )}
+                {!camera.ready && (
+                  <div className="relative flex flex-col items-center gap-4 px-6 text-center text-sm text-white">
+                    <Camera size={32} />
+                    <p role="status">{camera.error || 'Waiting for camera access…'}</p>
+                    {camera.error && <button className="rounded-full border px-5 py-2" onClick={camera.retry}>Retry</button>}
+                  </div>
+                )}
+              </div>
+              <p className="text-center text-xs text-zinc-600" aria-live="polite">
+                {camera.torchError ? 'Could not change the torch.' : camera.ready
+                  ? 'Fit the whole page in the frame and hold steady.' : 'You can also add photos from Gallery.'}
+              </p>
+              <div className="shutter-controls flex items-center justify-between px-4">
+                <button disabled={!!busy} className="flex w-16 flex-col items-center gap-2 text-xs font-semibold" onClick={() => gallery.current?.click()}>
+                  <Images size={26} />Gallery
+                </button>
+                <button aria-label="Capture page" disabled={!camera.ready || !!busy}
+                  className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-900 text-white ring-2 ring-zinc-900 ring-offset-4 active:scale-95 disabled:opacity-30"
+                  onClick={() => add()}><Camera size={26} /></button>
+                <button disabled={!pages.length || !!busy} className="flex w-16 flex-col items-center gap-1 text-xs font-semibold disabled:opacity-40"
+                  onClick={() => { setReplacement(null); setReview(true); setError(''); }}>
+                  <span className="block h-10 w-10 rounded-lg bg-zinc-100">
+                    {!!pages.length && <Thumbnail blob={pages[index].output} />}
+                  </span>Review
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
-};
+}

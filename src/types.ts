@@ -1,16 +1,27 @@
 export type ScreenType = 
   | 'home'
+  | 'pdf'
+  | 'qr-tools'
+  | 'merge'
+  | 'split'
+  | 'compress'
+  | 'rotate'
+  | 'pdf-images'
+  | 'qr-scan'
+  | 'qr-location'
+  | 'pdf-open'
+  | 'pdf-crop'
+  | 'pdf-edit'
   | 'viewer'
   | 'scanner'
-  | 'crop'
+  | 'gallery'
   | 'edit-pdf'
   | 'qr'
-  | 'qr-generator'
   | 'files'
   | 'tools'
   | 'settings';
 
-export type HomeMode = 'pdf' | 'qr';
+export type HomeMode = 'home' | 'pdf' | 'qr-tools';
 
 export type QRPayloadType = 'url' | 'text' | 'wifi' | 'contact' | 'email' | 'phone' | 'location';
 
@@ -20,31 +31,6 @@ export type QRModuleStyle = 'square' | 'dots' | 'smooth';
 
 export type DocumentFilter = 'original' | 'magic' | 'grayscale' | 'bw' | 'warm';
 
-export type CacheStatus = 'cached' | 'syncing' | 'pending';
-export type SyncState = 'synced' | 'syncing' | 'pending' | 'offline';
-
-export interface DocCacheMeta {
-  status: CacheStatus;
-  lastSynced: string;
-  cacheSize: string;
-  isPinned: boolean;
-  integrityHash: string;
-  highResCached: boolean;
-}
-
-export interface SyncHealthStats {
-  totalDocuments: number;
-  cachedOfflineCount: number;
-  pendingCount: number;
-  totalCacheSize: string;
-  ocrIndexedCount: number;
-  lastSyncTime: string;
-  isOnline: boolean;
-  isSimulatedOffline: boolean;
-  syncProgress: number;
-  syncStepMessage: string;
-}
-
 export interface DocItem {
   id: string;
   filename: string;
@@ -52,11 +38,11 @@ export interface DocItem {
   size: string;
   date: string;
   type: 'pdf' | 'image' | 'qr';
+  qrType?: QRPayloadType;
   tag?: string;
   isLocked?: boolean;
   isOcr?: boolean;
   rawText?: string;
-  cache?: DocCacheMeta;
 }
 
 export interface QRItem {
@@ -68,12 +54,15 @@ export interface QRItem {
   date: string;
 }
 
-export interface PageCardItem {
+export interface DocumentPage {
   id: number;
   pageNum: number;
+  rotation: number;
+}
+
+export interface PageCardItem extends DocumentPage {
   title: string;
   type: string;
-  rotation: number;
   isSelected: boolean;
   statBadge?: string;
   footerLabel: string;
