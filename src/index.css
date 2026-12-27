@@ -1,1 +1,82 @@
 @import "tailwindcss";
+
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+button:not(:disabled), select { cursor: pointer; }
+button:disabled { cursor: default; }
+button, a { touch-action: manipulation; }
+button:focus-visible, a:focus-visible { outline: 2px solid #0d9488; outline-offset: 2px; }
+header + main {
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+.reader, .crop-layout {
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}
+.reader-controls button { min-height: 40px; }
+.reader-controls button:disabled { opacity: .35; }
+.crop-layout {
+  padding-top: max(.75rem, var(--safe-top));
+  padding-bottom: max(.75rem, var(--safe-bottom));
+}
+.crop-layout button:not([aria-label$="corner"]) { min-height: 42px; }
+.crop-stage button { touch-action: none; }
+
+@media (min-width: 760px), (orientation: landscape) and (min-width: 600px) {
+  .crop-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 35%);
+    grid-template-rows: auto auto auto auto 1fr;
+    align-content: start;
+    gap: 1rem;
+  }
+  .crop-layout header { grid-column: 1 / -1; }
+  .crop-stage {
+    grid-column: 1;
+    grid-row: 2 / span 5;
+    height: calc(100dvh - 6rem - var(--safe-top) - var(--safe-bottom));
+    position: sticky;
+    top: 1rem;
+  }
+  .crop-stage img { max-height: calc(100dvh - 8.5rem - var(--safe-top) - var(--safe-bottom)); }
+  .crop-layout fieldset { min-width: 0; }
+  .crop-buttons { grid-column: 2; }
+}
+
+@media (max-width: 639px) {
+  input:not([type="range"]), textarea, select { font-size: 16px; }
+  .reader-controls button { flex-shrink: 0; }
+  .reader-controls button:has(.lucide-book-open) { flex-shrink: 1; padding-inline: 4px; }
+  .reader-controls .lucide-unfold-vertical { display: none; }
+}
+@media (max-height: 520px) {
+  .reader-controls, .reader > div:first-child { padding-block: 0; }
+  .reader-controls button { height: 40px; }
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 550px) {
+  section[data-camera="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5rem;
+    grid-template-rows: auto auto 1fr auto;
+    max-width: 62rem;
+    padding: .5rem max(1rem, env(safe-area-inset-right)) .5rem max(1rem, env(safe-area-inset-left));
+    gap: .5rem 1rem;
+  }
+  section[data-camera="true"] > * { grid-column: 1; }
+  section[data-camera="true"] .viewfinder { min-height: 9rem; }
+  section[data-camera="true"] .shutter-controls {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    flex-direction: column;
+    padding: 1rem 0;
+  }
+}
+
+html:has(dialog.install-guide[open]) {
+  overflow: hidden;
+}

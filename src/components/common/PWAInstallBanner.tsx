@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Smartphone, Share, PlusSquare, X, CheckCircle, Sparkles } from 'lucide-react';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 
@@ -41,7 +42,7 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
         <button
           onClick={handleInstallClick}
           aria-label="Install DocuPulse App"
-          className="h-8 px-2.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
+          className="h-10 min-w-10 justify-center px-2.5 rounded-xl bg-zinc-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition-all"
         >
           <Download className="w-3.5 h-3.5" />
           <span className="hidden sm:inline">Install App</span>
@@ -147,29 +148,38 @@ export const PWAInstallBanner: React.FC<PWAInstallBannerProps> = ({
 
 // Modal for iOS Safari / Browser Instructions
 const InstallGuideModal: React.FC<{ isIOS: boolean; onClose: () => void }> = ({ isIOS, onClose }) => {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl border border-zinc-200 flex flex-col gap-4 text-zinc-900">
-        <div className="flex items-center justify-between">
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+
+  return createPortal(
+    <dialog ref={ref} aria-labelledby="install-guide-title" onCancel={onClose}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      className="install-guide fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-sm max-h-none rounded-2xl bg-white p-0 text-zinc-900 shadow-2xl backdrop:bg-black/55 backdrop:backdrop-blur-sm">
+      <div className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:p-5">
+        <div className="flex shrink-0 items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-zinc-900 text-white flex items-center justify-center">
               <Smartphone className="w-4 h-4" />
             </div>
-            <h3 className="text-sm font-bold text-zinc-900">
+            <h3 id="install-guide-title" className="text-base font-bold text-zinc-900">
               {isIOS ? 'Install on iPhone / iPad' : 'Install on Your Device'}
             </h3>
           </div>
           <button
             onClick={onClose}
             aria-label="Close modal"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+            className="size-10 shrink-0 rounded-full flex items-center justify-center text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {isIOS ? (
-          <div className="flex flex-col gap-3 text-xs text-zinc-600">
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain text-sm text-zinc-600">
             <p className="font-medium text-zinc-800">
               Apple Safari does not prompt automatically. To install DocuPulse:
             </p>
@@ -196,7 +206,7 @@ const InstallGuideModal: React.FC<{ isIOS: boolean; onClose: () => void }> = ({ 
             </div>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 text-xs text-zinc-600">
+          <div className="flex min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain text-sm text-zinc-600">
             <p className="font-medium text-zinc-800">
               Install DocuPulse as a standalone desktop or mobile application:
             </p>
@@ -219,11 +229,12 @@ const InstallGuideModal: React.FC<{ isIOS: boolean; onClose: () => void }> = ({ 
 
         <button
           onClick={onClose}
-          className="w-full h-9 rounded-xl bg-zinc-900 hover:bg-black text-white text-xs font-bold transition-all"
+          className="h-11 w-full shrink-0 rounded-xl bg-zinc-900 text-sm font-semibold text-white hover:bg-black"
         >
           Got It
         </button>
       </div>
-    </div>
+    </dialog>,
+    document.body,
   );
 };

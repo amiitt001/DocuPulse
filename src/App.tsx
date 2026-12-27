@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { ScreenType, DocItem } from './types';
+import { PageEditor } from './components/viewer/PageEditor';
+import { useRoute } from './hooks/useRoute';
+import { useState } from 'react';
+import { openFile, shortcut, previewTools } from './navigation';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import type { ScreenType, DocItem, QRPayloadType } from './types';
 import { SyncProvider, useSync } from './context/SyncContext';
 import { Header } from './components/common/Header';
 import { BottomNav } from './components/common/BottomNav';
@@ -7,7 +11,6 @@ import { Toast } from './components/common/Toast';
 import { SyncCacheModal } from './components/common/SyncCacheModal';
 import { HomeScreen } from './components/home/HomeScreen';
 import { DocumentViewerScreen } from './components/viewer/DocumentViewerScreen';
-import { PerspectiveCropScreen } from './components/crop/PerspectiveCropScreen';
 import { EditPdfScreen } from './components/edit/EditPdfScreen';
 import { QrGeneratorScreen } from './components/qr/QrGeneratorScreen';
 import { CameraScannerScreen } from './components/scanner/CameraScannerScreen';
@@ -15,46 +18,37 @@ import { FilesScreen } from './components/files/FilesScreen';
 import { SettingsScreen } from './components/settings/SettingsScreen';
 
 function AppContent() {
-  const { isCacheModalOpen, closeCacheModal } = useSync();
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>('home');
-  const [screenHistory, setScreenHistory] = useState<ScreenType[]>(['home']);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const showToast = (message: string) => {
-    setToastMessage(message);
+  const { files, failed, loading } = useSync();
+  const { route, go, back: handleBack } = useRoute();
+  const currentScreen = route.screen;
+  const file = 'fileId' in route
+    ? files.find(item => item.id === route.fileId)
+    : undefined;
+  const editingPage = 'fileId' in route && file?.type === 'pdf' && route.editPage && route.editPage <= file.pages
+    ? route.editPage : null;
+  const editPage = (page: number) => {
+    if ('fileId' in route) go({ ...route, editPage: page });
   };
+  const preview = currentScreen in previewTools ? previewTools[currentScreen as keyof typeof previewTools] : null;
+  const picker = currentScreen === 'pdf-open' ? 'Open PDF' : currentScreen === 'pdf-edit' ? 'Edit PDF'
+    : currentScreen === 'rotate' ? 'Rotate PDF' : currentScreen === 'pdf-crop' ? 'Crop PDF' : null;
+  const [toastMessage, showToast] = useState<string | null>(null);
 
-  const navigateTo = (screen: ScreenType) => {
-    setScreenHistory((prev) => [...prev, screen]);
-    setCurrentScreen(screen);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  if (loading) return <p role="status" className="p-8">Opening local library…</p>;
+  if (failed) return (
+    <main role="alert" className="mx-auto max-w-md p-8">
+      <p>Couldn’t read your library. Check browser storage permissions and try again.</p>
+      <button className="mt-3 underline" onClick={() => location.reload()}>Retry</button>
+    </main>
+  );
 
-  const handleBack = () => {
-    if (screenHistory.length > 1) {
-      const nextHistory = [...screenHistory];
-      nextHistory.pop();
-      const prevScreen = nextHistory[nextHistory.length - 1] || 'home';
-      setScreenHistory(nextHistory);
-      setCurrentScreen(prevScreen);
-    } else {
-      setCurrentScreen('home');
-      setScreenHistory(['home']);
-    }
-  };
-
-  const handleOpenFile = (file: DocItem) => {
-    if (file.type === 'qr') {
-      navigateTo('qr');
-    } else {
-      navigateTo('viewer');
-    }
-  };
+  const navigateTo = (screen: ScreenType, type?: QRPayloadType) => go(shortcut(screen, files, type));
+  const handleOpenFile = (item: DocItem) => go(openFile(item));
 
   // Screens that have their own specialized full-screen bottom bars or immersion
+  const scanning = currentScreen === 'scanner' || currentScreen === 'gallery';
   const hideBottomNav =
-    currentScreen === 'scanner' ||
-    currentScreen === 'crop' ||
+    scanning ||
     currentScreen === 'viewer' ||
     currentScreen === 'edit-pdf' ||
     currentScreen === 'qr';
@@ -64,50 +58,32 @@ function AppContent() {
       case 'viewer':
         return {
           title: 'Document Viewer',
-          subtitle: 'Quarterly_Financial_Summary.pdf',
-          badgeText: 'Local',
-        };
-      case 'scanner':
-        return {
-          title: 'Document Viewer',
-          subtitle: 'Neural Edge Scanner',
-          badgeText: '300 DPI',
-        };
-      case 'crop':
-        return {
-          title: 'Document Viewer',
-          subtitle: 'Page 1 of 3',
-          badgeText: '300 DPI',
+          subtitle: file?.filename,
         };
       case 'edit-pdf':
         return {
           title: 'Edit PDF',
-          subtitle: 'Annual_Report_2024.pdf',
-          badgeText: '6 Pgs',
+          subtitle: file?.filename,
         };
       case 'qr':
-      case 'qr-generator':
         return {
           title: 'QR Generator',
           subtitle: 'Zero-Cloud Engine',
-          badgeText: 'Local',
         };
+      case 'tools': return { title: 'Tools' };
       case 'files':
         return {
           title: 'Files',
-          subtitle: '18 Items',
-          badgeText: 'Local',
+          subtitle: `${files.length} items`,
         };
       case 'settings':
         return {
           title: 'Settings',
           subtitle: 'Security & Engine',
-          badgeText: 'v4.12',
         };
       default:
         return {
-          title: 'DocuPulse',
-          badgeText: 'On-Device',
+          title: preview ?? picker ?? 'DocuPulse',
         };
     }
   };
@@ -115,63 +91,115 @@ function AppContent() {
   const headerMeta = getHeaderMeta();
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900 flex flex-col font-sans selection:bg-zinc-800 selection:text-white antialiased">
+    <div className="min-h-dvh bg-zinc-50 text-zinc-900 flex flex-col font-sans selection:bg-zinc-800 selection:text-white antialiased">
       {/* Universal Floating Header */}
-      <Header
+      {!scanning && !(currentScreen === 'viewer' && file) && <Header
         currentScreen={currentScreen}
         title={headerMeta.title}
         subtitle={headerMeta.subtitle}
-        badgeText={headerMeta.badgeText}
         onBack={currentScreen !== 'home' ? handleBack : undefined}
         onOpenSettings={() => navigateTo('settings')}
-      />
+      />}
 
       {/* Primary Screen Body Container */}
-      <main className="flex-1 flex flex-col w-full">
-        {currentScreen === 'home' && (
+      <main className="flex min-w-0 flex-1 flex-col">
+        {'fileId' in route && !file && (
+          <section role="alert" className="pt-32 text-center">
+            <p>Document unavailable</p>
+            <button className="underline" onClick={() => navigateTo('files')}>Open files</button>
+          </section>
+        )}
+        {preview && (
+          <section className="mx-auto w-full max-w-md px-4 pt-28">
+            <h1 className="text-xl font-bold">{preview}</h1>
+            <p className="my-4 text-sm text-zinc-600">This tool is still in development.</p>
+            <button className="rounded-xl bg-zinc-900 px-4 py-3 text-sm text-white"
+              onClick={() => navigateTo(currentScreen.startsWith('qr-') ? 'qr-tools' : 'pdf')}>
+              Browse tools
+            </button>
+          </section>
+        )}
+        {picker && (
+          <section className="mx-auto w-full max-w-2xl px-4 pt-24 pb-28">
+            <h1 className="text-xl font-bold">{picker}</h1>
+            <p className="my-3 text-sm text-zinc-600">
+              {currentScreen === 'rotate' ? 'Select a PDF, tap a page, then choose Rotate and Save copy.'
+                : currentScreen === 'pdf-crop' ? 'Select a PDF and tap the page you want to crop.'
+                : 'Select a PDF from your local library.'}
+            </p>
+            {files.filter(item => item.type === 'pdf').map(item => (
+              <button key={item.id} className="mb-2 block w-full truncate rounded-xl border border-zinc-200 p-4 text-left text-sm"
+                onClick={() => go({ screen: currentScreen === 'pdf-edit' ? 'edit-pdf' : 'viewer', fileId: item.id })}>
+                {item.filename}
+              </button>
+            ))}
+            <button onClick={() => navigateTo('files')} className="mt-2 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-white">Import from Files</button>
+          </section>
+        )}
+        {currentScreen === 'tools' && (
+          <section className="mx-auto w-full max-w-2xl px-4 pt-24 pb-28">
+            <h1 className="mb-4 text-xl font-semibold">Tools</h1>
+            {([
+              ['scanner', 'Scan document'], ['gallery', 'Import photos to crop'],
+              ['edit-pdf', 'Edit latest PDF'], ['qr', 'Generate QR code'],
+            ] as const).map(([screen, label]) => (
+              <button key={screen} onClick={() => navigateTo(screen)}
+                className="mb-3 block w-full rounded-xl border border-zinc-200 bg-white p-4 text-left font-medium hover:bg-zinc-50">
+                {label}
+              </button>
+            ))}
+          </section>
+        )}
+        {(currentScreen === 'home' || currentScreen === 'pdf' || currentScreen === 'qr-tools') && (
           <HomeScreen
+            mode={currentScreen}
             onNavigate={navigateTo}
             onOpenFile={handleOpenFile}
             onShowToast={showToast}
           />
         )}
 
-        {currentScreen === 'scanner' && (
+        {scanning && (
           <CameraScannerScreen
+            galleryOnly={currentScreen === 'gallery'}
             onBack={handleBack}
-            onReview={() => navigateTo('crop')}
-            onShowToast={showToast}
+            onSaved={filename => {
+              go({ screen: 'files' }, true);
+              showToast(`Saved ${filename}`);
+            }}
           />
         )}
 
-        {currentScreen === 'viewer' && (
+        {currentScreen === 'viewer' && file && (
           <DocumentViewerScreen
+            key={file.id}
+            file={file}
             onBack={handleBack}
+            onEdit={() => go({ screen: 'edit-pdf', fileId: file.id })}
+            initialPage={'page' in route ? Math.min(file.pages, route.page ?? 1) : 1}
+            onEditPage={editPage}
             onShowToast={showToast}
           />
         )}
 
-        {currentScreen === 'crop' && (
-          <PerspectiveCropScreen
-            onBack={handleBack}
-            onApply={() => navigateTo('edit-pdf')}
-            onShowToast={showToast}
-          />
-        )}
-
-        {currentScreen === 'edit-pdf' && (
+        {currentScreen === 'edit-pdf' && file && (
           <EditPdfScreen
+            key={file.id}
+            file={file}
             onBack={handleBack}
-            onSave={() => {
-              showToast('PDF compiled & saved to local documents');
-              navigateTo('files');
+            onEditPage={editPage}
+            onClosePreview={() => {
+              showToast('Preview closed. PDF saving is unavailable.');
+              handleBack();
             }}
             onShowToast={showToast}
           />
         )}
 
-        {currentScreen === 'qr' && (
+        {route.screen === 'qr' && (
           <QrGeneratorScreen
+            initialType={route.type}
+            onTypeChange={type => go({ screen: 'qr', type }, true)}
             onBack={handleBack}
             onShowToast={showToast}
           />
@@ -196,27 +224,24 @@ function AppContent() {
       {!hideBottomNav && (
         <BottomNav
           currentScreen={currentScreen}
-          onNavigate={(screen) => {
-            if (screen === 'scan') {
-              navigateTo('scanner');
-            } else {
-              navigateTo(screen);
-            }
-          }}
+          onNavigate={navigateTo}
         />
       )}
 
-      {/* Dedicated On-Device Sync & Cache Modal */}
-      <SyncCacheModal
-        isOpen={isCacheModalOpen}
-        onClose={closeCacheModal}
-        onShowToast={showToast}
-      />
+      {editingPage !== null && file && (
+        <PageEditor key={file.id + ':' + editingPage} file={file} number={editingPage}
+          onCancel={handleBack}
+          onSaved={(copy, page) => {
+            go({ screen: 'viewer', fileId: copy.id, page }, true);
+            showToast('Edited PDF saved to Files');
+          }} />
+      )}
+      <SyncCacheModal />
 
       {/* Feedback Toast Notification */}
       <Toast
         message={toastMessage}
-        onClose={() => setToastMessage(null)}
+        onClose={() => showToast(null)}
       />
     </div>
   );
@@ -224,8 +249,10 @@ function AppContent() {
 
 export default function App() {
   return (
-    <SyncProvider>
-      <AppContent />
-    </SyncProvider>
+    <ErrorBoundary>
+      <SyncProvider>
+        <AppContent />
+      </SyncProvider>
+    </ErrorBoundary>
   );
 }
