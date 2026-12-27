@@ -1,7 +1,9 @@
 import { PageEditor } from './components/viewer/PageEditor';
 import { useRoute } from './hooks/useRoute';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { openFile, shortcut, previewTools } from './navigation';
+import { importFile } from './library/media';
+import { describeError } from './library/database';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import type { ScreenType, DocItem, QRPayloadType } from './types';
 import { SyncProvider, useSync } from './context/SyncContext';
@@ -34,6 +36,42 @@ function AppContent() {
   const picker = currentScreen === 'pdf-open' ? 'Open PDF' : currentScreen === 'pdf-edit' ? 'Edit PDF'
     : currentScreen === 'rotate' ? 'Rotate PDF' : currentScreen === 'pdf-crop' ? 'Crop PDF' : null;
   const [toastMessage, showToast] = useState<string | null>(null);
+
+  // Handle files launched via OS "Open with" (Web File Handling API).
+  useEffect(() => {
+    const queue = (window as unknown as {
+      launchQueue?: {
+        setConsumer: (consumer: (params: { files?: Array<{ getFile: () => Promise<File> }> }) => void) => void;
+      };
+    }).launchQueue;
+    if (!queue) return;
+
+    queue.setConsumer(async ({ files: handles }) => {
+      if (!handles?.length) return;
+      let firstOpened: DocItem | undefined;
+      let imported = 0;
+      let firstError = '';
+      for (const handle of handles) {
+        try {
+          const importedFile = await importFile(await handle.getFile());
+          firstOpened ??= importedFile;
+          imported++;
+        } catch (err) {
+          firstError ||= describeError(err);
+        }
+      }
+      if (firstOpened) {
+        go(openFile(firstOpened));
+        showToast(
+          imported === 1
+            ? `Opened ${firstOpened.filename}`
+            : `Imported ${imported} files`,
+        );
+      } else if (firstError) {
+        showToast(firstError);
+      }
+    });
+  }, [go]);
 
   if (loading) return <p role="status" className="p-8">Opening local library…</p>;
   if (failed) return (
